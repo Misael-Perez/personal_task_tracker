@@ -849,19 +849,38 @@ function deviceInfo() {
   const ua = navigator.userAgent;
   // iPadOS reports itself as a Mac, but Macs don't have touch screens
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
   const mac = !ios && /Macintosh/.test(ua);
   const windows = /Windows/.test(ua);
-  const browser = /Edg\//.test(ua) ? "Edge"
+  // Order matters: Samsung Internet and Edge also say "Chrome" in their
+  // user agent, and Chrome also says "Safari".
+  const browser = /SamsungBrowser\//.test(ua) ? "Samsung Internet"
+    : /Edg(A)?\//.test(ua) ? "Edge"
     : /Firefox\//.test(ua) ? "Firefox"
     : /Chrome\//.test(ua) ? "Chrome"
     : /Safari\//.test(ua) ? "Safari"
     : "your browser";
-  return { ios, mac, windows, browser };
+  return { ios, android, mac, windows, browser };
 }
 
 // Returns a list of steps (HTML strings we wrote ourselves, safe to insert)
 function locationSteps(kind) {
-  const { ios, mac, windows, browser } = deviceInfo();
+  const { ios, android, mac, windows, browser } = deviceInfo();
+
+  if (android) {
+    // The browser's menu path works both in a browser tab and in the
+    // installed home-screen app (which has no address bar).
+    const siteStep =
+      browser === "Samsung Internet"
+        ? "Open <b>Samsung Internet</b>, tap <b>☰ → Settings → Sites and downloads → Site permissions → Location</b>, and allow this site"
+        : browser === "Firefox"
+        ? "Open <b>Firefox</b>, tap <b>⋮ → Settings → Site permissions → Location</b>, and allow this site"
+        : `Open <b>${browser === "your browser" ? "Chrome" : browser}</b>, tap <b>⋮ → Settings → Site settings → Location</b>, and allow this site`;
+    const phoneStep = `In your phone's <b>Settings → Location</b>, turn <b>Use location</b> on`;
+    const appStep = `In <b>Settings → Apps → ${browser === "your browser" ? "your browser" : browser} → Permissions → Location</b>, choose <b>Allow only while using the app</b>`;
+    const steps = kind === "unavailable" ? [phoneStep, appStep, siteStep] : [siteStep, phoneStep, appStep];
+    return [...steps, "Come back here and tap <b>Try again</b>"];
+  }
 
   if (ios) {
     return [
