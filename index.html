@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- viewport-fit=cover lets the app use the full iPhone screen (around the notch) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <!-- Makes it open full-screen (no Safari bars) when launched from the home screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Tasks">
+
+  <title>Tasks</title>
+
+  <!-- Home-screen app info: name, icon, display mode -->
+  <link rel="manifest" href="manifest.json">
+  <!-- iOS uses this for the home-screen icon -->
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <!-- Status bar color, matching the background in light and dark mode -->
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Grid layout:
+         [ header  |         ]
+         [ tasks   | sidebar ]
+       The header sits in its own row so the sidebar's top lines up
+       with the add-task bar. -->
+  <div class="layout">
+
+    <header class="header">
+      <h1 id="day-title">Today</h1>
+      <p id="date" class="date"></p>
+    </header>
+
+    <main class="app">
+      <!-- Add-task form. Using a <form> means pressing Enter/Return submits it. -->
+      <form id="add-form" class="add-form" autocomplete="off">
+        <input id="task-input" type="text" placeholder="Add a task…" maxlength="200" required>
+        <button type="submit" aria-label="Add task">+</button>
+      </form>
+
+      <!-- Tasks are rendered here by app.js -->
+      <ul id="task-list" class="task-list"></ul>
+
+      <p id="empty" class="empty">No tasks yet. Add one above.</p>
+
+      <footer class="footer">
+        <span id="counter"></span>
+      </footer>
+    </main>
+
+    <!-- Right column: widgets -->
+    <aside class="sidebar">
+      <!-- Calendar widget. The arrows switch which day's task list is shown
+           (limited to the current week). The time is the live system clock.
+           Filled in by app.js. -->
+      <section class="widget clock" aria-label="Calendar">
+        <div class="day-nav">
+          <button id="prev-day" class="day-arrow" aria-label="Previous day">‹</button>
+          <div class="day-info">
+            <p id="clock-day" class="clock-day"></p>
+            <p id="clock-time" class="clock-time"></p>
+            <p id="clock-date" class="clock-date"></p>
+          </div>
+          <button id="next-day" class="day-arrow" aria-label="Next day">›</button>
+        </div>
+
+        <!-- This week at a glance: S M T W T F S -->
+        <div id="week-strip" class="week-strip"></div>
+      </section>
+    </aside>
+
+  </div>
+
+  <!-- defer: run the script after the HTML is parsed -->
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,452 @@
+/* ---------- Color tokens (light mode) ---------- */
+:root {
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --text: #1c1c1e;
+  --muted: #8e8e93;
+  --border: #e5e5ea;
+  --accent: #007aff;
+  --danger: #ff3b30;
+}
+
+/* ---------- Dark mode: follows the phone's setting ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --card: #1c1c1e;
+    --text: #f2f2f7;
+    --muted: #8e8e93;
+    --border: #2c2c2e;
+    --accent: #0a84ff;
+    --danger: #ff453a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  /* -apple-system = the iPhone's native font (San Francisco) */
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Page layout: tasks left, widgets right ---------- */
+.layout {
+  display: grid;
+  /* left column grows up to 600px, right column is a fixed 300px */
+  grid-template-columns: minmax(0, 600px) 300px;
+  /* Name each area so placement is explicit:
+     header on top-left, tasks under it, sidebar next to the tasks */
+  grid-template-areas:
+    "header  ."
+    "main    sidebar";
+  justify-content: center;
+  align-items: start;
+  column-gap: 40px;
+  /* env(safe-area-inset-*) keeps content clear of the notch and home bar */
+  padding: calc(20px + env(safe-area-inset-top)) 24px calc(20px + env(safe-area-inset-bottom));
+}
+
+/* Narrow windows: stack the widget under the list (proper mobile design later) */
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "main"
+      "sidebar";
+    row-gap: 24px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .sidebar {
+    position: static;
+  }
+}
+
+.header  { grid-area: header; }
+.app     { grid-area: main; min-width: 0; }
+.sidebar { grid-area: sidebar; }
+
+/* Keep widgets in view while the task list scrolls */
+.sidebar {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- Widgets ---------- */
+.widget {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 24px;
+}
+
+/* Tall, fixed-size panel. Its height never depends on the task list:
+   the grid's align-items: start stops it from stretching, and a fixed
+   height stops it from growing or shrinking with its own content. */
+.widget.clock {
+  height: 600px;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  overflow: hidden; /* future content can't make it grow */
+}
+
+/* ---------- Day navigation: [‹]  day / time / date  [›] ---------- */
+.day-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.day-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.day-arrow {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent);
+  font-size: 30px;
+  line-height: 1;
+  padding-bottom: 4px; /* the ‹ › glyphs sit a little low */
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.day-arrow:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+/* At the edge of the week the arrow fades out and can't be clicked */
+.day-arrow:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+/* ---------- Week strip: S M T W T F S ---------- */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  position: relative;
+}
+
+.week-day:hover {
+  background: var(--bg);
+}
+
+.week-letter {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.week-num {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Today: number in the accent color */
+.week-day.today .week-num {
+  color: var(--accent);
+}
+
+/* Selected day: filled accent pill */
+.week-day.selected {
+  background: var(--accent);
+}
+
+.week-day.selected .week-letter,
+.week-day.selected .week-num {
+  color: #fff;
+}
+
+/* Small dot under days that have tasks */
+.week-day.has-tasks::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.week-day.selected.has-tasks::after {
+  background: #fff;
+}
+
+/* Narrow windows: the widget sits under the list, so don't force 600px.
+   (Placed after the rule above so it wins: same specificity, later rule.) */
+@media (max-width: 760px) {
+  .widget.clock {
+    height: auto;
+  }
+}
+
+.clock-day {
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.clock-time {
+  font-size: 32px;
+  white-space: nowrap; /* never split "6:04:41 PM" across two lines */
+  font-weight: 700;
+  margin: 6px 0 4px;
+  /* equal-width digits so the time doesn't wiggle as seconds tick */
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.clock-date {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ---------- Header ---------- */
+.header h1 {
+  font-size: 34px;
+  font-weight: 700;
+}
+
+.date {
+  color: var(--muted);
+  margin-top: 2px;
+  margin-bottom: 20px;
+}
+
+/* ---------- Add form ---------- */
+.add-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.add-form input {
+  flex: 1;
+  /* 16px+ prevents iOS Safari from auto-zooming when the input is focused */
+  font-size: 17px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  outline: none;
+}
+
+.add-form input:focus {
+  border-color: var(--accent);
+}
+
+.add-form button {
+  width: 48px;
+  font-size: 26px;
+  border: none;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* ---------- Task list ---------- */
+/* No overflow:hidden here, so a new task stays visible while it
+   animates down from the input box. Each row carries its own
+   background, and the first/last rows round the corners instead. */
+.task-list {
+  list-style: none;
+}
+
+.task-list:empty {
+  display: none;
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.task:first-child {
+  border-radius: 12px 12px 0 0;
+}
+
+.task:last-child {
+  border-bottom: none;
+  border-radius: 0 0 12px 12px;
+}
+
+.task:only-child {
+  border-radius: 12px;
+}
+
+/* ---------- Drag to reorder (see "Drag to reorder" in app.js) ---------- */
+.task {
+  cursor: grab;
+  /* Stop text selection and the iOS long-press menu from interfering */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* While reordering, the other rows glide into place */
+.reordering .task:not(.dragging) {
+  transition: transform 0.2s ease;
+}
+
+/* The row being dragged: lifted above the rest */
+.task.dragging {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.reordering,
+.reordering * {
+  cursor: grabbing;
+}
+
+/* A task in the middle of its "drop in" animation (see animateDrop in app.js) */
+.task.dropping {
+  position: relative;
+  z-index: 1;
+  border-radius: 12px;
+}
+
+/* Rank number on the left */
+.rank {
+  flex-shrink: 0;
+  min-width: 22px;
+  text-align: right;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  /* tabular-nums: every digit is the same width, so 9 -> 10 doesn't shift the row */
+  font-variant-numeric: tabular-nums;
+}
+
+/* Round checkbox */
+.task input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+}
+
+.task input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.task input[type="checkbox"]:checked::after {
+  content: "✓";
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.task-text {
+  flex: 1;
+  font-size: 17px;
+  word-break: break-word;
+}
+
+/* Inline edit box: same size and font as the task text, so the row
+   doesn't jump when you start editing */
+.edit-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 17px;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid var(--accent);
+  padding: 0 0 1px;
+  margin-bottom: -3px; /* cancel out the underline's height */
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.task.done .task-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.delete-btn {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 20px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.delete-btn:active {
+  color: var(--danger);
+}
+
+/* ---------- Empty state & footer ---------- */
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 40px 0;
+}
+
+.footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 16px;
+}
