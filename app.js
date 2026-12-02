@@ -373,6 +373,8 @@ function renderDay() {
     btn.append(letter, num);
     weekStrip.appendChild(btn);
   }
+
+  renderWeather(); // show the selected day's weather
 }
 
 prevBtn.addEventListener("click", () => changeDay(-1));
@@ -644,6 +646,278 @@ function updateClock() {
 }
 
 updateClock();
+
+// =============================================================
+// Weather (inside the calendar widget)
+//
+// Data: Open-Meteo (https://open-meteo.com), free with no API key, so
+// it's safe to call straight from the browser on a static site.
+// Location: the browser's geolocation (asks permission once). The
+// coordinates are rounded to ~1 km before being sent.
+//
+// One request gets this whole week: current conditions plus a daily
+// forecast from 6 days ago to 6 days ahead. The result is saved to
+// localStorage, so the widget still shows the last weather offline.
+// =============================================================
+
+const WEATHER_KEY = "weather.v1";
+const WEATHER_MAX_AGE = 30 * 60 * 1000; // refetch after 30 minutes
+const WINDY_NOW_MPH = 20;               // current wind at/above this = "Windy"
+const WINDY_DAY_MPH = 25;               // a day's max wind at/above this = "Windy"
+
+const weatherIcon = document.getElementById("weather-icon");
+const weatherTemp = document.getElementById("weather-temp");
+const weatherCond = document.getElementById("weather-cond");
+const weatherRange = document.getElementById("weather-range");
+const weatherUpdated = document.getElementById("weather-updated");
+
+const weatherHelp = document.getElementById("weather-help");
+const weatherSteps = document.getElementById("weather-steps");
+const weatherRetry = document.getElementById("weather-retry");
+
+let weather = loadWeather(); // { fetchedAt, data } or null
+// null | "denied" (you blocked location for this site)
+//      | "unavailable" (the device's location service is off / no fix)
+//      | "failed" (couldn't reach the weather service)
+let weatherError = null;
+let weatherLoading = false;
+
+function loadWeather() {
+  try {
+    return JSON.parse(localStorage.getItem(WEATHER_KEY));
+  } catch {
+    return null;
+  }
+}
+
+// geolocation uses callbacks; wrap it in a Promise so we can `await` it
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject({ code: 2 });
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      timeout: 15000,
+      maximumAge: WEATHER_MAX_AGE, // a recent cached position is fine
+    });
+  });
+}
+
+async function refreshWeather(force = false) {
+  const fresh = weather && Date.now() - weather.fetchedAt < WEATHER_MAX_AGE;
+  if ((fresh && !force) || weatherLoading) return renderWeather();
+
+  weatherLoading = true;
+  renderWeather();
+  try {
+    const pos = await getPosition();
+    const params = new URLSearchParams({
+      latitude: pos.coords.latitude.toFixed(2),   // ~1 km precision
+      longitude: pos.coords.longitude.toFixed(2),
+      current: "temperature_2m,weather_code,wind_speed_10m,is_day",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max",
+      temperature_unit: "fahrenheit",
+      wind_speed_unit: "mph",
+      timezone: "auto", // daily dates in your local time zone
+      past_days: 6,     // so earlier days of this week have data too
+      forecast_days: 7,
+    });
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    weather = { fetchedAt: Date.now(), data: await res.json() };
+    localStorage.setItem(WEATHER_KEY, JSON.stringify(weather));
+    weatherError = null;
+  } catch (err) {
+    // Geolocation errors have a numeric code:
+    //   1 = permission denied, 2 = position unavailable, 3 = timeout
+    if (err && err.code === 1) weatherError = "denied";
+    else if (err && (err.code === 2 || err.code === 3)) weatherError = "unavailable";
+    else weatherError = "failed";
+  }
+  weatherLoading = false;
+  renderWeather();
+}
+
+// Turn a WMO weather code (what Open-Meteo returns) into a label + icon.
+// Calm, clear/cloudy weather with strong wind is shown as "Windy".
+function describeWeather(code, windMph, windyAt, isDay) {
+  const calm = code <= 3;
+  if (calm && windMph >= windyAt) return { label: "Windy", icon: "wind" };
+  if (code === 0) return isDay ? { label: "Sunny", icon: "sun" } : { label: "Clear", icon: "moon" };
+  if (code <= 2) return { label: "Partly cloudy", icon: isDay ? "partly" : "cloud" };
+  if (code === 3) return { label: "Cloudy", icon: "cloud" };
+  if (code <= 48) return { label: "Foggy", icon: "fog" };
+  if (code <= 57) return { label: "Drizzle", icon: "rain" };
+  if (code <= 67) return { label: "Rainy", icon: "rain" };
+  if (code <= 77) return { label: "Snowy", icon: "snow" };
+  if (code <= 82) return { label: "Showers", icon: "rain" };
+  if (code <= 86) return { label: "Snow showers", icon: "snow" };
+  return { label: "Thunderstorms", icon: "storm" };
+}
+
+// Weather icons, drawn as inline SVG (no image files to load or cache)
+const CLOUD = '<path d="M19 46h27a10 10 0 0 0 1.5-19.9A14 14 0 0 0 21 24.5 11 11 0 0 0 19 46z" fill="#AEB6C2"/>';
+const WEATHER_ICONS = {
+  sun:
+    '<circle cx="32" cy="32" r="11" fill="#FFB300"/>' +
+    '<g stroke="#FFB300" stroke-width="4" stroke-linecap="round">' +
+    '<path d="M32 8v6M32 50v6M8 32h6M50 32h6M15 15l4.2 4.2M44.8 44.8 49 49M15 49l4.2-4.2M44.8 19.2 49 15"/></g>',
+  moon: '<path d="M40 10a22 22 0 1 0 14 34A18 18 0 0 1 40 10z" fill="#FFD54F"/>',
+  partly:
+    '<circle cx="24" cy="22" r="9" fill="#FFB300"/>' +
+    '<g stroke="#FFB300" stroke-width="3.5" stroke-linecap="round"><path d="M24 5v4M7 22h4M12 10l2.8 2.8M36 10l-2.8 2.8"/></g>' +
+    CLOUD,
+  cloud: CLOUD,
+  rain: CLOUD + '<g stroke="#4FA3FF" stroke-width="4" stroke-linecap="round"><path d="M24 51l-3 7M34 51l-3 7M44 51l-3 7"/></g>',
+  snow: CLOUD + '<g fill="#9CCBFF"><circle cx="23" cy="54" r="3"/><circle cx="33" cy="57" r="3"/><circle cx="43" cy="54" r="3"/></g>',
+  storm: CLOUD + '<path d="M34 46l-8 11h7l-3 9 10-13h-7l3-7z" fill="#FFB300"/>',
+  fog:
+    '<g stroke="#AEB6C2" stroke-width="4" stroke-linecap="round">' +
+    '<path d="M12 24h40M8 34h44M14 44h36"/></g>',
+  wind:
+    '<g fill="none" stroke="#8FA3B8" stroke-width="4" stroke-linecap="round">' +
+    '<path d="M8 26h30a7 7 0 1 0-7-7"/><path d="M8 36h40a7 7 0 1 1-7 7"/><path d="M8 46h18"/></g>',
+};
+
+function renderWeather() {
+  const setText = (temp, cond, range, updated) => {
+    weatherTemp.textContent = temp;
+    weatherCond.textContent = cond;
+    weatherRange.textContent = range;
+    weatherUpdated.textContent = updated;
+  };
+
+  // Location problem: show steps for turning it on (even over old saved
+  // weather, since that would otherwise silently go stale)
+  const locationProblem = !weatherLoading && (weatherError === "denied" || weatherError === "unavailable");
+  weatherHelp.hidden = !locationProblem;
+  if (locationProblem) {
+    renderLocationSteps(weatherError);
+    weatherIcon.innerHTML = "";
+    return setText(
+      "",
+      weatherError === "denied" ? "Location is off" : "Can't find your location",
+      "Turn on location to see the weather:",
+      ""
+    );
+  }
+
+  // Nothing saved yet: show a status message instead
+  if (!weather) {
+    weatherIcon.innerHTML = "";
+    if (weatherLoading) return setText("", "Loading weather…", "", "");
+    if (weatherError === "failed") return setText("", "Weather unavailable", "Couldn't reach the weather service.", "");
+    return setText("", "", "", "");
+  }
+
+  const { current, daily } = weather.data;
+  const i = daily.time.indexOf(selectedDay);
+  const isToday = selectedDay === dayKey();
+
+  if (i === -1 && !isToday) {
+    weatherIcon.innerHTML = "";
+    return setText("", "No forecast for this day", "", updatedText());
+  }
+
+  // Today: the current conditions. Other days: that day's forecast.
+  const temp = isToday ? current.temperature_2m : daily.temperature_2m_max[i];
+  const info = isToday
+    ? describeWeather(current.weather_code, current.wind_speed_10m, WINDY_NOW_MPH, current.is_day)
+    : describeWeather(daily.weather_code[i], daily.wind_speed_10m_max[i], WINDY_DAY_MPH, true);
+
+  weatherIcon.innerHTML = `<svg viewBox="0 0 64 64" width="56" height="56">${WEATHER_ICONS[info.icon]}</svg>`;
+  setText(
+    `${Math.round(temp)}°`,
+    info.label,
+    i === -1 ? "" : `H ${Math.round(daily.temperature_2m_max[i])}°  ·  L ${Math.round(daily.temperature_2m_min[i])}°`,
+    updatedText()
+  );
+}
+
+// "Updated 6:12 PM" (adds the date if it wasn't today), plus a note if
+// the last refresh failed and we're showing older saved data.
+function updatedText() {
+  const at = new Date(weather.fetchedAt);
+  const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const when = dayKey(at) === dayKey() ? time : `${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
+  const note = weatherLoading ? " · refreshing…" : weatherError === "failed" ? " · offline" : "";
+  return `Updated ${when}${note}`;
+}
+
+// ---------- "Location is off" help ----------
+// A web page can't open the phone's or computer's Settings app for you,
+// so instead we detect the device/browser and show the exact steps.
+function deviceInfo() {
+  const ua = navigator.userAgent;
+  // iPadOS reports itself as a Mac, but Macs don't have touch screens
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const mac = !ios && /Macintosh/.test(ua);
+  const windows = /Windows/.test(ua);
+  const browser = /Edg\//.test(ua) ? "Edge"
+    : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari"
+    : "your browser";
+  return { ios, mac, windows, browser };
+}
+
+// Returns a list of steps (HTML strings we wrote ourselves, safe to insert)
+function locationSteps(kind) {
+  const { ios, mac, windows, browser } = deviceInfo();
+
+  if (ios) {
+    return [
+      "Open the <b>Settings</b> app",
+      "Go to <b>Privacy &amp; Security → Location Services</b> and make sure it's <b>on</b>",
+      "Scroll down to <b>Safari Websites</b> and choose <b>While Using the App</b>",
+      "Come back here and tap <b>Try again</b>",
+    ];
+  }
+
+  // Step for the computer's own location switch (needed when kind is
+  // "unavailable", and a common cause of "denied" too)
+  const systemStep = mac
+    ? `Also check <b>System Settings → Privacy &amp; Security → Location Services</b>: it should be on, and on for <b>${browser}</b>`
+    : windows
+    ? "Also check <b>Settings → Privacy &amp; security → Location</b>: location services should be on"
+    : "Make sure your device's location services are on";
+
+  const siteSteps =
+    browser === "Safari"
+      ? ["In the menu bar choose <b>Safari → Settings → Websites → Location</b>", "Set this website to <b>Allow</b>"]
+      : browser === "Firefox"
+      ? ["Click the <b>icon to the left of the address bar</b>", "Remove the <b>blocked location</b> permission"]
+      : ["Click the <b>icon to the left of the address bar</b> (sliders or lock)", "Turn <b>Location</b> on (Allow)"];
+
+  // Device location off: lead with the system step
+  const steps = kind === "unavailable" ? [systemStep.replace(/^Also check/, "Open"), ...siteSteps] : [...siteSteps, systemStep];
+  return [...steps, "Then click <b>Try again</b>"];
+}
+
+function renderLocationSteps(kind) {
+  weatherSteps.innerHTML = locationSteps(kind).map(s => `<li>${s}</li>`).join("");
+}
+
+weatherRetry.addEventListener("click", () => refreshWeather(true));
+
+// If the browser can tell us when the location permission changes (e.g.
+// you just allowed it in the address bar), retry automatically.
+if (navigator.permissions) {
+  navigator.permissions
+    .query({ name: "geolocation" })
+    .then(status => {
+      status.onchange = () => {
+        if (status.state !== "denied") refreshWeather(true);
+      };
+    })
+    .catch(() => {}); // not supported in this browser: the button still works
+}
+
+// Refresh on start, when you come back to the app, and every 10 minutes
+// (refreshWeather skips the network if the saved data is under 30 min old).
+refreshWeather();
+setInterval(refreshWeather, 10 * 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshWeather();
+});
 
 // ---------- Offline support ----------
 // Register the service worker (sw.js), which caches the app's files so it

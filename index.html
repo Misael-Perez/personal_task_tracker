@@ -68,8 +68,27 @@
           <button id="next-day" class="day-arrow" aria-label="Next day">›</button>
         </div>
 
-        <!-- This week at a glance: S M T W T F S -->
+        <!-- This week at a glance: M T W T F S S -->
         <div id="week-strip" class="week-strip"></div>
+
+        <!-- Weather for the selected day (Open-Meteo, filled in by app.js) -->
+        <div class="weather" aria-live="polite">
+          <div class="weather-main">
+            <div id="weather-icon" class="weather-icon" aria-hidden="true"></div>
+            <div class="weather-text">
+              <p id="weather-temp" class="weather-temp"></p>
+              <p id="weather-cond" class="weather-cond"></p>
+            </div>
+          </div>
+          <p id="weather-range" class="weather-range"></p>
+          <p id="weather-updated" class="weather-updated"></p>
+
+          <!-- Shown when location is off: steps for this device + retry -->
+          <div id="weather-help" class="weather-help" hidden>
+            <ol id="weather-steps" class="weather-steps"></ol>
+            <button id="weather-retry" class="weather-retry" type="button">Try again</button>
+          </div>
+        </div>
       </section>
     </aside>
 
