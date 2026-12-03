@@ -29,23 +29,73 @@ let justAddedId = null;     // the task to animate on the next render
 
 // ---------- Storage ----------
 function load() {
+  let raw = null;
   let saved;
   try {
-    saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    raw = localStorage.getItem(STORAGE_KEY);
+    saved = JSON.parse(raw) || [];
   } catch {
-    return []; // corrupted or unavailable storage -> start empty
+    saved = null; // corrupted or unavailable storage
   }
+  if (!Array.isArray(saved)) {
+    // Unusable data: keep a copy (so it's not lost for good) and start empty.
+    // Otherwise the whole app would crash on startup.
+    try { if (raw) localStorage.setItem(STORAGE_KEY + ".corrupt", raw); } catch {}
+    return [];
+  }
+  // Drop anything that isn't a proper task (e.g. null or a bare string)
+  saved = saved.filter(t => t && typeof t === "object" && t.id != null);
   // Migration: tasks saved before per-day lists existed have no `day`.
   // Back then, unfinished tasks carried over (so they belong on today)
   // and finished ones showed on the day they were finished.
   for (const t of saved) {
-    if (!t.day) t.day = t.done && t.doneAt ? t.doneAt : dayKey();
+    t.id = String(t.id);
+    t.text = String(t.text ?? "");
+    if (typeof t.day !== "string") t.day = t.done && t.doneAt ? t.doneAt : dayKey();
   }
   return saved;
 }
 
+let saveFailedShown = false;
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    saveFailedShown = false;
+  } catch {
+    // Storage full or blocked (e.g. some private-browsing modes): the
+    // change is on screen but would be gone after a reload. Say so.
+    if (!saveFailedShown) showToast("Couldn't save: your device's storage is full or blocked", 5000);
+    saveFailedShown = true;
+  }
+}
+
+// Re-read the list from storage. Another copy of the app (a second tab,
+// or the home-screen app next to a Safari tab) may have changed it since
+// we last loaded; acting on our old copy would erase its changes.
+function syncFromStorage() {
+  try {
+    if (localStorage.getItem(STORAGE_KEY) === JSON.stringify(tasks)) return;
+  } catch {
+    return;
+  }
+  tasks = load();
+  carryOverUnfinished();
+}
+
+// Unfinished tasks from before this week can't be reached with the day
+// arrows any more, so bring them to today instead of letting them vanish.
+// (Finished ones stay where they are, as history.)
+function carryOverUnfinished() {
+  const weekStart = currentWeek()[0];
+  const today = dayKey();
+  let moved = false;
+  for (const t of tasks) {
+    if (!t.done && t.day < weekStart) {
+      t.day = today;
+      moved = true;
+    }
+  }
+  if (moved) save();
 }
 
 // ---------- Helpers ----------
@@ -91,6 +141,7 @@ function placeAfterUnfinished(visible, task) {
 
 // ---------- Actions ----------
 function addTask(text) {
+  syncFromStorage();
   const task = {
     id: makeId(),
     text,
@@ -108,6 +159,7 @@ function addTask(text) {
 }
 
 function toggleTask(id) {
+  syncFromStorage();
   const visible = visibleTasks();
   const index = visible.findIndex(t => t.id === id);
   if (index === -1) return;
@@ -125,12 +177,14 @@ function toggleTask(id) {
 }
 
 function deleteTask(id) {
-  tasks = tasks.filter(t => t.id !== id);
+  syncFromStorage();
+  tasks =tasks.filter(t => t.id !== id);
   save();
   render();
 }
 
 function editTask(id, text) {
+  syncFromStorage();
   const task = tasks.find(t => t.id === id);
   if (task) task.text = text;
   save();
@@ -223,7 +277,7 @@ function render() {
   counter.textContent = items.length ? `${doneCount} of ${items.length} done` : "";
 
   if (justAddedId) {
-    animateDrop(list.querySelector(`[data-id="${justAddedId}"]`));
+    animateDrop(rowById(justAddedId));
     justAddedId = null;
   }
 
@@ -455,6 +509,11 @@ let drag = null;    // the drag in progress
 // --- Shared drag logic (used by both mouse and touch) ---
 
 function beginDrag(li, startY) {
+  // The list may have been redrawn since the press (e.g. pressing a row
+  // while editing another one saves the edit, which redraws). Then `li` is
+  // an old row no longer on the page: use the same task's current row.
+  if (!li.isConnected) li = rowById(li.dataset.id);
+  if (!li) return;
   const items = [...list.children];
   // If a row is still mid-animation (e.g. a task you just added), jump it
   // to its final spot first so the positions we measure are real.
@@ -509,12 +568,13 @@ function endDrag() {
   drag = null;
   list.classList.remove("reordering");
 
-  if (newIndex !== startIndex) moveTask(startIndex, newIndex);
+  if (newIndex !== startIndex) moveTask(id, newIndex);
   render(); // redraw everything in the new order (clears all transforms)
 
   // Smooth landing (FLIP again): start the row where it was dropped and
   // glide it into its real slot.
-  const landed = list.querySelector(`[data-id="${id}"]`);
+  const landed = rowById(id);
+  if (!landed) return;
   const dy = droppedTop - landed.getBoundingClientRect().top;
   if (dy) {
     landed.animate(
@@ -527,12 +587,21 @@ function endDrag() {
 // Move a task from one rank position to another in the data.
 // Only today's visible tasks are ranked, so we reorder that subset and
 // keep any hidden (finished on earlier days) tasks as they are.
-function moveTask(from, to) {
+function moveTask(id, to) {
+  syncFromStorage();
   const visible = visibleTasks();
+  const from = visible.findIndex(t => t.id === id);
+  if (from === -1) return; // deleted in another copy of the app meanwhile
   const [moved] = visible.splice(from, 1); // take it out...
   visible.splice(to, 0, moved);            // ...and insert it at the new spot
   setVisibleOrder(visible);
   save();
+}
+
+// The row currently on the page for a task id (CSS.escape: ids come from
+// storage, so don't let an odd character break the selector)
+function rowById(id) {
+  return list.querySelector(`[data-id="${CSS.escape(id)}"]`);
 }
 
 // A press on the checkbox or delete button is a tap, not a drag.
@@ -578,8 +647,9 @@ list.addEventListener("touchstart", e => {
     x: t.clientX,
     y: t.clientY,
     timer: setTimeout(() => {
-      beginDrag(li, pending.y);
+      const y = pending.y;
       pending = null;
+      beginDrag(li, y);
     }, HOLD_MS),
   };
 }, { passive: true });
@@ -628,6 +698,7 @@ function checkForNewDay() {
     selectedDay = today;
   }
   lastToday = today;
+  carryOverUnfinished(); // a new week: bring last week's unfinished tasks along
   render();
 }
 
@@ -1320,6 +1391,17 @@ function reloadForUpdate() {
   location.reload();
 }
 
+// A short message at the bottom of the screen
+function showToast(message, ms = 2500) {
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  toast.style.animationDuration = `${ms}ms`;
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), ms);
+}
+
 // After an update reload, briefly say so
 function showUpdatedToast() {
   let flag = null;
@@ -1327,13 +1409,7 @@ function showUpdatedToast() {
     flag = sessionStorage.getItem("updated");
     sessionStorage.removeItem("updated");
   } catch {}
-  if (flag !== "pending") return;
-  const toast = document.createElement("div");
-  toast.className = "toast";
-  toast.setAttribute("role", "status");
-  toast.textContent = "App updated ✓";
-  document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 2500);
+  if (flag === "pending") showToast("App updated ✓");
 }
 
 // Remember which version we loaded, then keep checking
@@ -1349,5 +1425,15 @@ setInterval(() => {
   if (!document.hidden) checkForUpdate();
 }, UPDATE_CHECK_EVERY_MS);
 
+// Another copy of the app (another tab, or the home-screen app) changed
+// the tasks: show its changes here right away. Not mid-drag or mid-edit,
+// which a redraw would interrupt; those re-read storage when they finish.
+window.addEventListener("storage", e => {
+  if (e.key !== STORAGE_KEY && e.key !== null) return;
+  tasks = load();
+  if (!drag && !document.querySelector(".edit-input")) render();
+});
+
 // ---------- Start ----------
+carryOverUnfinished();
 render();
