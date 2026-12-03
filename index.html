@@ -21,6 +21,16 @@
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 
   <link rel="stylesheet" href="style.css">
+
+  <!-- Apply saved Settings (background, font, size) BEFORE the page is
+       drawn, so it doesn't flash the default look first. app.js saves
+       the exact CSS variables to set under "settings.vars". -->
+  <script>
+    try {
+      const vars = JSON.parse(localStorage.getItem("settings.vars")) || {};
+      for (const name in vars) document.documentElement.style.setProperty(name, vars[name]);
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <!-- Grid layout:
@@ -92,6 +102,55 @@
       </section>
     </aside>
 
+  </div>
+
+  <!-- Settings: gear button (top right) and its panel -->
+  <button id="settings-btn" class="settings-btn" type="button"
+          aria-label="Settings" aria-expanded="false" aria-controls="settings-panel">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <mask id="gear-hole">
+        <rect width="24" height="24" fill="white"/>
+        <circle cx="12" cy="12" r="3.2" fill="black"/>
+      </mask>
+      <g fill="currentColor" mask="url(#gear-hole)">
+        <circle cx="12" cy="12" r="7"/>
+        <!-- 8 teeth, each the same rectangle rotated around the center -->
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(45 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(90 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(135 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(180 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(225 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(270 12 12)"/>
+        <rect x="10.4" y="1.5" width="3.2" height="5" rx="1" transform="rotate(315 12 12)"/>
+      </g>
+    </svg>
+  </button>
+
+  <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Settings" hidden>
+    <h2 class="settings-title">Settings</h2>
+
+    <section class="setting">
+      <h3>Background</h3>
+      <div id="bg-options" class="swatches"></div>
+    </section>
+
+    <section class="setting">
+      <h3>Text colors</h3>
+      <div id="color-options" class="color-options"></div>
+    </section>
+
+    <section class="setting">
+      <h3>Font</h3>
+      <div id="font-options" class="font-options"></div>
+    </section>
+
+    <section class="setting">
+      <h3>Text size</h3>
+      <div id="size-options" class="segmented"></div>
+    </section>
+
+    <button id="settings-reset" class="settings-reset" type="button">Reset to default</button>
   </div>
 
   <!-- defer: run the script after the HTML is parsed -->

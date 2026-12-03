@@ -1,12 +1,21 @@
-/* ---------- Color tokens (light mode) ---------- */
+/* ---------- Design tokens (light mode) ----------
+   The Settings panel (gear icon) overrides some of these on <html>:
+     --page-bg, --on-page, --on-page-muted   (background option)
+     --text, --muted, --accent, --on-accent  (text color options)
+     --font                                  (font option)
+     --fs                                    (text size option, a multiplier) */
 :root {
   --bg: #f2f2f7;
   --card: #ffffff;
+  --fill: #f2f2f7;       /* hover/fill color INSIDE cards */
   --text: #1c1c1e;
   --muted: #8e8e93;
   --border: #e5e5ea;
   --accent: #007aff;
+  --on-accent: #ffffff;  /* text on accent-colored buttons */
   --danger: #ff3b30;
+  --fs: 1;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 /* ---------- Dark mode: follows the phone's setting ---------- */
@@ -14,6 +23,7 @@
   :root {
     --bg: #000000;
     --card: #1c1c1e;
+    --fill: #2c2c2e;
     --text: #f2f2f7;
     --muted: #8e8e93;
     --border: #2c2c2e;
@@ -29,12 +39,33 @@
 }
 
 body {
-  background: var(--bg);
+  /* --page-bg is only set when you pick a background in Settings */
+  background: var(--page-bg, var(--bg));
   color: var(--text);
   /* -apple-system = the iPhone's native font (San Francisco) */
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.25s;
+}
+
+/* Form controls don't inherit the page font by default */
+button,
+input {
+  font-family: inherit;
+}
+
+/* Text that sits directly on the page background (not on a card) uses
+   --on-page colors, which Settings sets to light or dark text so it stays
+   readable on whatever background you choose. */
+.header h1 {
+  color: var(--on-page, var(--text));
+}
+
+.date,
+.footer,
+.empty {
+  color: var(--on-page-muted, var(--muted)) !important;
 }
 
 /* ---------- Page layout: tasks left, widgets right ---------- */
@@ -100,7 +131,9 @@ body {
   display: flex;
   flex-direction: column;
   text-align: center;
-  overflow: hidden; /* future content can't make it grow */
+  /* Content can't make it grow: if it doesn't fit (e.g. XL text size),
+     it scrolls inside the widget instead of being cut off */
+  overflow-y: auto;
 }
 
 /* ---------- Day navigation: [‹]  day / time / date  [›] ---------- */
@@ -123,7 +156,7 @@ body {
   border-radius: 50%;
   background: transparent;
   color: var(--accent);
-  font-size: 30px;
+  font-size: calc(30px * var(--fs));
   line-height: 1;
   padding-bottom: 4px; /* the ‹ › glyphs sit a little low */
   cursor: pointer;
@@ -131,7 +164,7 @@ body {
 }
 
 .day-arrow:hover:not(:disabled) {
-  background: var(--bg);
+  background: var(--fill);
 }
 
 /* At the edge of the week the arrow fades out and can't be clicked */
@@ -166,17 +199,17 @@ body {
 }
 
 .week-day:hover {
-  background: var(--bg);
+  background: var(--fill);
 }
 
 .week-letter {
-  font-size: 11px;
+  font-size: calc(11px * var(--fs));
   font-weight: 600;
   color: var(--muted);
 }
 
 .week-num {
-  font-size: 15px;
+  font-size: calc(15px * var(--fs));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -193,7 +226,7 @@ body {
 
 .week-day.selected .week-letter,
 .week-day.selected .week-num {
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* Small dot under days that have tasks */
@@ -238,7 +271,7 @@ body {
 }
 
 .weather-temp {
-  font-size: 40px;
+  font-size: calc(40px * var(--fs));
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -249,21 +282,21 @@ body {
 }
 
 .weather-cond {
-  font-size: 15px;
+  font-size: calc(15px * var(--fs));
   font-weight: 600;
   margin-top: 4px;
 }
 
 .weather-range {
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--fs));
   margin-top: 12px;
   white-space: pre; /* keep the spacing around the · */
 }
 
 .weather-updated {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--fs));
   margin-top: 6px;
 }
 
@@ -272,13 +305,13 @@ body {
   margin-top: 12px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--bg);
+  background: var(--fill);
   text-align: left;
 }
 
 .weather-steps {
   padding-left: 18px;
-  font-size: 13px;
+  font-size: calc(13px * var(--fs));
   line-height: 1.45;
   color: var(--text);
 }
@@ -299,9 +332,250 @@ body {
   border: none;
   border-radius: 10px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font: inherit;
-  font-size: 14px;
+  font-size: calc(14px * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ---------- Settings: gear button + panel ---------- */
+.settings-btn {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+  z-index: 20;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition: color 0.2s, transform 0.3s;
+}
+
+.settings-btn:hover,
+.settings-btn[aria-expanded="true"] {
+  color: var(--accent);
+}
+
+/* little turn of the gear when the panel opens */
+.settings-btn[aria-expanded="true"] svg {
+  transform: rotate(45deg);
+}
+
+.settings-btn svg {
+  transition: transform 0.3s;
+}
+
+.settings-panel {
+  position: fixed;
+  top: calc(64px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+  z-index: 20;
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  animation: panel-in 0.18s ease-out;
+}
+
+/* [hidden] must win over display rules */
+.settings-panel[hidden] {
+  display: none;
+}
+
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}
+
+.settings-title {
+  font-size: calc(17px * var(--fs));
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.setting + .setting {
+  margin-top: 18px;
+}
+
+.setting h3 {
+  font-size: calc(12px * var(--fs));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+/* Background color circles */
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+  justify-items: center;
+}
+
+.swatch {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  padding: 0;
+}
+
+/* "Default" = half light, half dark (it follows the theme) */
+.swatch-default {
+  background: linear-gradient(135deg, #f2f2f7 50%, #000 50%);
+}
+
+/* Custom color: a rainbow ring until you pick one */
+.swatch-custom {
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  overflow: hidden;
+}
+
+.swatch-custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0; /* invisible, but clicking the circle opens the color picker */
+  cursor: pointer;
+}
+
+.swatch[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Text color rows: (●) Main text / Tasks, titles…   ↺ */
+.color-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.color-dot {
+  position: relative;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  box-shadow: inset 0 0 0 2px var(--card); /* thin ring so light colors show */
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.color-dot input {
+  position: absolute;
+  inset: 0;
+  opacity: 0; /* invisible, but clicking the dot opens the color picker */
+  cursor: pointer;
+}
+
+.color-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.color-name {
+  font-size: calc(14px * var(--fs));
+  font-weight: 600;
+}
+
+.color-desc {
+  font-size: calc(12px * var(--fs));
+  color: var(--muted);
+}
+
+.color-reset {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--text);
+  font-size: calc(15px * var(--fs));
+  cursor: pointer;
+}
+
+/* Font choices */
+.font-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.font-option {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font-size: calc(15px * var(--fs));
+  cursor: pointer;
+}
+
+.font-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--fill);
+  color: var(--accent);
+}
+
+/* Text size: segmented control (S | M | L | XL) */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.segmented button {
+  padding: 7px 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: calc(14px * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.settings-reset {
+  width: 100%;
+  margin-top: 20px;
+  padding: 9px;
+  border: none;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--danger);
+  font-size: calc(14px * var(--fs));
   font-weight: 600;
   cursor: pointer;
 }
@@ -316,14 +590,14 @@ body {
 
 .clock-day {
   color: var(--accent);
-  font-size: 15px;
+  font-size: calc(15px * var(--fs));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
 .clock-time {
-  font-size: 32px;
+  font-size: calc(32px * var(--fs));
   white-space: nowrap; /* never split "6:04:41 PM" across two lines */
   font-weight: 700;
   margin: 6px 0 4px;
@@ -334,12 +608,12 @@ body {
 
 .clock-date {
   color: var(--muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--fs));
 }
 
 /* ---------- Header ---------- */
 .header h1 {
-  font-size: 34px;
+  font-size: calc(34px * var(--fs));
   font-weight: 700;
 }
 
@@ -358,8 +632,9 @@ body {
 
 .add-form input {
   flex: 1;
-  /* 16px+ prevents iOS Safari from auto-zooming when the input is focused */
-  font-size: 17px;
+  /* 16px+ prevents iOS Safari from auto-zooming when the input is focused,
+     so never go below 16px even with the "Small" text size */
+  font-size: max(16px, calc(17px * var(--fs)));
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -374,11 +649,11 @@ body {
 
 .add-form button {
   width: 48px;
-  font-size: 26px;
+  font-size: calc(26px * var(--fs));
   border: none;
   border-radius: 12px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
 }
 
@@ -457,7 +732,7 @@ body {
   min-width: 22px;
   text-align: right;
   color: var(--muted);
-  font-size: 15px;
+  font-size: calc(15px * var(--fs));
   font-weight: 600;
   /* tabular-nums: every digit is the same width, so 9 -> 10 doesn't shift the row */
   font-variant-numeric: tabular-nums;
@@ -484,14 +759,14 @@ body {
 
 .task input[type="checkbox"]:checked::after {
   content: "✓";
-  color: #fff;
-  font-size: 14px;
+  color: var(--on-accent);
+  font-size: calc(14px * var(--fs));
   font-weight: 700;
 }
 
 .task-text {
   flex: 1;
-  font-size: 17px;
+  font-size: calc(17px * var(--fs));
   word-break: break-word;
 }
 
@@ -501,7 +776,7 @@ body {
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-size: 17px;
+  font-size: calc(17px * var(--fs));
   color: var(--text);
   background: transparent;
   border: none;
@@ -523,7 +798,7 @@ body {
   border: none;
   background: none;
   color: var(--muted);
-  font-size: 20px;
+  font-size: calc(20px * var(--fs));
   padding: 4px 8px;
   cursor: pointer;
 }
@@ -542,6 +817,6 @@ body {
 .footer {
   text-align: center;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--fs));
   margin-top: 16px;
 }

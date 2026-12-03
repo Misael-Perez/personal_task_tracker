@@ -389,8 +389,10 @@ weekStrip.addEventListener("click", e => {
 
 // Keyboard: ← / → switch days (unless you're typing in the task box)
 document.addEventListener("keydown", e => {
-  // Only skip when typing in a text box (not e.g. a focused checkbox)
+  // Only skip when typing in a text box (not e.g. a focused checkbox),
+  // or when using the Settings panel
   if (e.target.matches?.('input[type="text"], textarea')) return;
+  if (e.target.closest?.(".settings-panel")) return;
   if (e.key === "ArrowLeft") changeDay(-1);
   if (e.key === "ArrowRight") changeDay(1);
 });
@@ -937,6 +939,308 @@ setInterval(refreshWeather, 10 * 60 * 1000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refreshWeather();
 });
+
+// =============================================================
+// Settings (gear icon, top right)
+//
+// Each setting maps to CSS variables on <html> (see the top of
+// style.css). We save both the choices ("settings.v1") and the exact
+// variables they produce ("settings.vars"); a tiny script in index.html's
+// <head> applies the variables before the page is drawn, so there's no
+// flash of the default look on startup.
+// =============================================================
+
+const SETTINGS_KEY = "settings.v1";
+const SETTINGS_VARS_KEY = "settings.vars";
+
+// null = follow the light/dark theme
+const BACKGROUNDS = [
+  { name: "Default", value: null },
+  { name: "Sky", value: "#dbeafe" },
+  { name: "Mint", value: "#d1fae5" },
+  { name: "Peach", value: "#ffe4d6" },
+  { name: "Lavender", value: "#e9e3ff" },
+  { name: "Sand", value: "#f1e7d4" },
+  { name: "Slate", value: "#334155" },
+  { name: "Forest", value: "#173d30" },
+  { name: "Midnight", value: "#0f172a" },
+];
+
+// Font "stacks": the first font the device has is used. These are all
+// built into the operating systems, so nothing is downloaded and every
+// font works offline.
+const FONTS = {
+  system: { name: "System", stack: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
+  rounded: { name: "Rounded", stack: 'ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif' },
+  serif: { name: "Serif", stack: 'ui-serif, "New York", Georgia, "Times New Roman", serif' },
+  modern: { name: "Modern", stack: '"Avenir Next", Avenir, "Century Gothic", "Helvetica Neue", Arial, sans-serif' },
+  mono: { name: "Mono", stack: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace' },
+};
+
+// Multipliers for every font size in style.css (calc(Npx * var(--fs)))
+const SIZES = {
+  small: { name: "S", label: "Small", scale: 0.9 },
+  default: { name: "M", label: "Default", scale: 1 },
+  large: { name: "L", label: "Large", scale: 1.12 },
+  xlarge: { name: "XL", label: "Extra large", scale: 1.25 },
+};
+
+// Text color groups: every piece of text in the app uses one of these
+// four CSS variables, so each group changes all text of that color.
+const COLOR_GROUPS = [
+  { key: "textColor", cssVar: "--text", name: "Main text", desc: "Tasks, titles, time, temperature" },
+  { key: "mutedColor", cssVar: "--muted", name: "Secondary text", desc: "Dates, ranks, labels, “Updated”" },
+  { key: "accentColor", cssVar: "--accent", name: "Accent", desc: "Weekday, arrows, today, buttons" },
+  { key: "onAccentColor", cssVar: "--on-accent", name: "Button text", desc: "Text on blue buttons: +, ✓, Try again" },
+];
+
+const DEFAULT_SETTINGS = {
+  bg: null,
+  font: "system",
+  size: "default",
+  // null = use the theme's own color
+  textColor: null,
+  mutedColor: null,
+  accentColor: null,
+  onAccentColor: null,
+};
+
+const settingsBtn = document.getElementById("settings-btn");
+const settingsPanel = document.getElementById("settings-panel");
+const bgOptions = document.getElementById("bg-options");
+const fontOptions = document.getElementById("font-options");
+const colorOptions = document.getElementById("color-options");
+const sizeOptions = document.getElementById("size-options");
+const settingsReset = document.getElementById("settings-reset");
+const themeMetas = [...document.querySelectorAll('meta[name="theme-color"]')];
+const themeMetaDefaults = themeMetas.map(m => m.content);
+
+let settings = loadSettings();
+
+function loadSettings() {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+// <input type="color"> only accepts "#rrggbb", but CSS colors can be
+// written other ways (e.g. "#fff", "rgb(…)"). Let the browser convert.
+function toHex(color) {
+  const ctx = document.createElement("canvas").getContext("2d");
+  ctx.fillStyle = color; // the canvas normalizes it to "#rrggbb"
+  return ctx.fillStyle.startsWith("#") ? ctx.fillStyle : "#000000";
+}
+
+// Is this color dark? Uses perceived brightness (relative luminance), so
+// we know whether text on top of it should be white or black.
+function isDark(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.4;
+}
+
+// Settings -> the CSS variables to set on <html>
+function settingsToVars(s) {
+  const vars = {
+    "--font": (FONTS[s.font] || FONTS.system).stack,
+    "--fs": String((SIZES[s.size] || SIZES.default).scale),
+  };
+  if (s.bg) {
+    const dark = isDark(s.bg);
+    vars["--page-bg"] = s.bg;
+    vars["--on-page"] = dark ? "#ffffff" : "#1c1c1e";
+    vars["--on-page-muted"] = dark ? "rgba(255,255,255,0.7)" : "rgba(0,0,0,0.55)";
+  }
+
+  // Text colors you picked yourself win over the automatic ones, including
+  // the header text that sits on the background.
+  for (const group of COLOR_GROUPS) {
+    const color = s[group.key];
+    if (!color) continue;
+    vars[group.cssVar] = color;
+    if (group.cssVar === "--text") vars["--on-page"] = color;
+    if (group.cssVar === "--muted") vars["--on-page-muted"] = color;
+  }
+  return vars;
+}
+
+const SETTING_VAR_NAMES = [
+  "--font", "--fs", "--page-bg", "--on-page", "--on-page-muted",
+  ...COLOR_GROUPS.map(g => g.cssVar),
+];
+
+// Put a set of variables on <html>, clearing any old ones first
+function setVars(vars) {
+  const root = document.documentElement.style;
+  for (const name of SETTING_VAR_NAMES) root.removeProperty(name);
+  for (const name in vars) root.setProperty(name, vars[name]);
+}
+
+// The theme's own value for a variable (what it is with no override)
+function themeColor(cssVar) {
+  const root = document.documentElement;
+  const saved = root.style.getPropertyValue(cssVar);
+  root.style.removeProperty(cssVar);
+  const value = getComputedStyle(root).getPropertyValue(cssVar).trim();
+  if (saved) root.style.setProperty(cssVar, saved);
+  return value;
+}
+
+function applySettings() {
+  const vars = settingsToVars(settings);
+  setVars(vars);
+
+  // Phone status bar color follows the background too
+  themeMetas.forEach((m, i) => (m.content = settings.bg || themeMetaDefaults[i]));
+
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(SETTINGS_VARS_KEY, JSON.stringify(vars));
+  } catch {}
+
+  renderSettingsPanel();
+}
+
+function updateSetting(key, value) {
+  settings = { ...settings, [key]: value };
+  applySettings();
+}
+
+// Build the panel's options, marking the current choices
+function renderSettingsPanel() {
+  // Background swatches + a custom color picker
+  bgOptions.innerHTML = "";
+  for (const bg of BACKGROUNDS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "swatch" + (bg.value ? "" : " swatch-default");
+    if (bg.value) b.style.background = bg.value;
+    b.title = bg.name;
+    b.setAttribute("aria-label", `${bg.name} background`);
+    b.setAttribute("aria-pressed", String(settings.bg === bg.value));
+    b.addEventListener("click", () => updateSetting("bg", bg.value));
+    bgOptions.appendChild(b);
+  }
+  const isCustom = settings.bg && !BACKGROUNDS.some(bg => bg.value === settings.bg);
+  const custom = document.createElement("label");
+  custom.className = "swatch swatch-custom";
+  custom.title = "Custom color";
+  custom.setAttribute("aria-pressed", String(!!isCustom));
+  if (isCustom) custom.style.background = settings.bg;
+  const picker = document.createElement("input");
+  picker.type = "color";
+  picker.value = settings.bg || "#dbeafe";
+  picker.setAttribute("aria-label", "Custom background color");
+  // "input" fires continuously while dragging in the picker = live preview
+  picker.addEventListener("input", () => {
+    settings = { ...settings, bg: picker.value };
+    custom.style.background = picker.value;
+    setVars(settingsToVars(settings));
+  });
+  picker.addEventListener("change", () => updateSetting("bg", picker.value)); // save
+  custom.appendChild(picker);
+  bgOptions.appendChild(custom);
+
+  // Text colors: one row per color group
+  colorOptions.innerHTML = "";
+  for (const group of COLOR_GROUPS) {
+    const row = document.createElement("div");
+    row.className = "color-row";
+
+    // A color circle; the real <input type="color"> sits invisibly on top
+    const dot = document.createElement("label");
+    dot.className = "color-dot";
+    const current = settings[group.key] || themeColor(group.cssVar);
+    dot.style.background = current;
+    const input = document.createElement("input");
+    input.type = "color";
+    input.value = toHex(current);
+    input.setAttribute("aria-label", `${group.name} color`);
+    input.addEventListener("input", () => {
+      settings = { ...settings, [group.key]: input.value };
+      dot.style.background = input.value;
+      setVars(settingsToVars(settings)); // live preview while dragging
+    });
+    input.addEventListener("change", () => updateSetting(group.key, input.value)); // save
+    dot.appendChild(input);
+
+    const text = document.createElement("div");
+    text.className = "color-label";
+    text.innerHTML = `<span class="color-name"></span><span class="color-desc"></span>`;
+    text.firstChild.textContent = group.name;
+    text.lastChild.textContent = group.desc;
+
+    row.append(dot, text);
+
+    // Undo button, only when this group has a custom color
+    if (settings[group.key]) {
+      const undo = document.createElement("button");
+      undo.type = "button";
+      undo.className = "color-reset";
+      undo.textContent = "↺";
+      undo.title = "Back to default";
+      undo.setAttribute("aria-label", `Reset ${group.name} color`);
+      undo.addEventListener("click", () => updateSetting(group.key, null));
+      row.appendChild(undo);
+    }
+    colorOptions.appendChild(row);
+  }
+
+  // Fonts: each option is shown in its own font
+  fontOptions.innerHTML = "";
+  for (const [key, font] of Object.entries(FONTS)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "font-option";
+    b.style.fontFamily = font.stack;
+    b.textContent = font.name;
+    b.setAttribute("aria-pressed", String(settings.font === key));
+    b.addEventListener("click", () => updateSetting("font", key));
+    fontOptions.appendChild(b);
+  }
+
+  // Text size: S / M / L / XL
+  sizeOptions.innerHTML = "";
+  for (const [key, size] of Object.entries(SIZES)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = size.name;
+    b.title = size.label;
+    b.setAttribute("aria-label", `${size.label} text`);
+    b.setAttribute("aria-pressed", String(settings.size === key));
+    b.addEventListener("click", () => updateSetting("size", key));
+    sizeOptions.appendChild(b);
+  }
+}
+
+// ---------- Opening and closing the panel ----------
+function setPanelOpen(open) {
+  settingsPanel.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+}
+
+settingsBtn.addEventListener("click", () => setPanelOpen(settingsPanel.hidden));
+settingsReset.addEventListener("click", () => {
+  settings = { ...DEFAULT_SETTINGS };
+  applySettings();
+});
+
+// Close when clicking outside the panel, or pressing Escape
+document.addEventListener("pointerdown", e => {
+  if (!settingsPanel.hidden && !settingsPanel.contains(e.target) && !settingsBtn.contains(e.target)) {
+    setPanelOpen(false);
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !settingsPanel.hidden) {
+    setPanelOpen(false);
+    settingsBtn.focus();
+  }
+});
+
+applySettings();
 
 // ---------- Offline support ----------
 // Register the service worker (sw.js), which caches the app's files so it
