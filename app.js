@@ -1245,11 +1245,109 @@ applySettings();
 // ---------- Offline support ----------
 // Register the service worker (sw.js), which caches the app's files so it
 // opens with no internet. Requires HTTPS (or localhost).
+// updateViaCache: "none" = always check the site for a newer sw.js,
+// never a copy from the browser's HTTP cache.
+let swRegistration = null;
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(err => {
-    console.warn("Service worker registration failed:", err);
-  });
+  navigator.serviceWorker
+    .register("sw.js", { updateViaCache: "none" })
+    .then(reg => (swRegistration = reg))
+    .catch(err => console.warn("Service worker registration failed:", err));
 }
+
+// =============================================================
+// Automatic updates (iPhone + Android)
+//
+// Home-screen apps are usually RESUMED from memory, not relaunched, so
+// the page never reloads by itself and never sees new code you pushed.
+// So whenever the app comes back to the screen (and every 30 minutes
+// while it's open), we ask the site whether its files changed. If they
+// did, we reload, at a moment when it won't interrupt you.
+//
+// "Changed" = the file's ETag / Last-Modified headers differ from when
+// this page loaded. We use HEAD requests: headers only, no file contents,
+// so a check costs almost no data.
+// =============================================================
+
+const UPDATE_FILES = ["./", "app.js", "style.css"];
+const UPDATE_CHECK_EVERY_MS = 30 * 60 * 1000;
+
+let loadedVersion = null; // fingerprint of the files this page is running
+
+async function siteVersion() {
+  const parts = await Promise.all(
+    UPDATE_FILES.map(async url => {
+      const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.headers.get("etag") || res.headers.get("last-modified") || "";
+    })
+  );
+  return parts.join("|");
+}
+
+// Reloading mid-typing or mid-drag would lose what you're doing
+function safeToReload() {
+  return (
+    !drag &&
+    settingsPanel.hidden &&
+    !document.querySelector(".edit-input") &&
+    input.value.trim() === ""
+  );
+}
+
+async function checkForUpdate() {
+  if (!navigator.onLine) return;
+  swRegistration?.update().catch(() => {}); // also pick up a new sw.js
+  let current;
+  try {
+    current = await siteVersion();
+  } catch {
+    return; // offline or site unreachable: try again next time
+  }
+  if (loadedVersion === null) {
+    // We started offline, so we don't know which version is on screen.
+    // Reload once to be sure we're running the latest.
+    loadedVersion = current;
+    if (sessionStorage.getItem("updated") !== "pending") reloadForUpdate();
+    return;
+  }
+  if (current !== loadedVersion) reloadForUpdate();
+}
+
+function reloadForUpdate() {
+  if (!safeToReload()) return; // try again at the next check
+  try { sessionStorage.setItem("updated", "pending"); } catch {}
+  location.reload();
+}
+
+// After an update reload, briefly say so
+function showUpdatedToast() {
+  let flag = null;
+  try {
+    flag = sessionStorage.getItem("updated");
+    sessionStorage.removeItem("updated");
+  } catch {}
+  if (flag !== "pending") return;
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  toast.textContent = "App updated ✓";
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 2500);
+}
+
+// Remember which version we loaded, then keep checking
+siteVersion()
+  .then(v => (loadedVersion = v))
+  .catch(() => {}); // started offline: loadedVersion stays null
+showUpdatedToast();
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkForUpdate(); // the app was just reopened
+});
+setInterval(() => {
+  if (!document.hidden) checkForUpdate();
+}, UPDATE_CHECK_EVERY_MS);
 
 // ---------- Start ----------
 render();

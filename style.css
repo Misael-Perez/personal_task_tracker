@@ -580,6 +580,30 @@ input {
   cursor: pointer;
 }
 
+/* "App updated ✓" message after an automatic update */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--card);
+  font-size: calc(14px * var(--fs));
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  animation: toast 2.5s ease forwards;
+}
+
+@keyframes toast {
+  0%   { opacity: 0; transform: translate(-50%, 10px); }
+  10%  { opacity: 1; transform: translate(-50%, 0); }
+  85%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 /* Narrow windows: the widget sits under the list, so don't force 600px.
    (Placed after the rule above so it wins: same specificity, later rule.) */
 @media (max-width: 760px) {
