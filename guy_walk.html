@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chibi Boy Walker</title>
+  <style>
+    :root {
+      --frame-width: 130px;
+      --frame-height: 250px;
+      --frame-count: 8;
+      --walk-duration: 0.9s;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f7f5fb;
+      color: #302b38;
+      font-family: system-ui, sans-serif;
+    }
+
+    .demo { width: 100%; }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 290px;
+      overflow: hidden;
+      border-bottom: 3px solid #393341;
+      background: linear-gradient(#f7f5fb 0%, #f7f5fb 87%, #eeeaf5 87%);
+    }
+
+    .walker {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: var(--frame-width);
+      height: var(--frame-height);
+      background-image: url("boy-walk-sprite.png");
+      background-repeat: no-repeat;
+      background-size: calc(var(--frame-width) * var(--frame-count)) var(--frame-height);
+      background-position: 0 0;
+      animation: walk-cycle var(--walk-duration) steps(8) infinite;
+      transform-origin: center bottom;
+      will-change: left, background-position;
+    }
+
+    @keyframes walk-cycle {
+      from { background-position: 0 0; }
+      to { background-position: calc(var(--frame-width) * -8) 0; }
+    }
+
+    .walker.facing-left { transform: scaleX(-1); }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+    }
+
+    button {
+      border: 1px solid #c9c1d5;
+      border-radius: 999px;
+      padding: 9px 16px;
+      background: white;
+      color: #302b38;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:hover { background: #eee9f7; }
+    button:focus-visible { outline: 3px solid #9b83c7; outline-offset: 3px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .walker { animation-play-state: paused; }
+    }
+  </style>
+</head>
+<body>
+  <main class="demo">
+    <div class="stage" id="stage" aria-label="Chibi character walking back and forth">
+      <div class="walker" id="walker" role="img" aria-label="Chibi boy in a dark hoodie walking"></div>
+    </div>
+    <div class="controls">
+      <button id="pauseButton" type="button">Pause</button>
+      <button id="restartButton" type="button">Restart</button>
+    </div>
+  </main>
+
+  <script>
+    const stage = document.getElementById('stage');
+    const walker = document.getElementById('walker');
+    const pauseButton = document.getElementById('pauseButton');
+    const restartButton = document.getElementById('restartButton');
+
+    const CHARACTER_WIDTH = 130;
+    const SPEED = 95; // pixels per second
+
+    let x = 0;
+    let direction = 1;
+    let previousTime = 0;
+    let paused = false;
+    let animationFrame = null;
+
+    function setDirection(nextDirection) {
+      direction = nextDirection;
+      walker.classList.toggle('facing-left', direction < 0);
+      // Reverse the sprite sequence as well as flipping the character,
+      // so the feet continue to move naturally in the direction of travel.
+      walker.style.animationDirection = direction > 0 ? 'normal' : 'reverse';
+    }
+
+    function tick(time) {
+      if (!previousTime) previousTime = time;
+      const delta = Math.min((time - previousTime) / 1000, 0.04);
+      previousTime = time;
+
+      const maxX = Math.max(0, stage.clientWidth - CHARACTER_WIDTH);
+      x += direction * SPEED * delta;
+
+      if (x >= maxX) {
+        x = maxX;
+        setDirection(-1);
+      } else if (x <= 0) {
+        x = 0;
+        setDirection(1);
+      }
+
+      walker.style.left = `${x}px`;
+      animationFrame = requestAnimationFrame(tick);
+    }
+
+    pauseButton.addEventListener('click', () => {
+      paused = !paused;
+      if (paused) {
+        cancelAnimationFrame(animationFrame);
+        walker.style.animationPlayState = 'paused';
+        pauseButton.textContent = 'Resume';
+      } else {
+        previousTime = 0;
+        walker.style.animationPlayState = 'running';
+        pauseButton.textContent = 'Pause';
+        animationFrame = requestAnimationFrame(tick);
+      }
+    });
+
+    restartButton.addEventListener('click', () => {
+      x = 0;
+      previousTime = 0;
+      setDirection(1);
+      walker.style.left = '0px';
+      if (paused) {
+        paused = false;
+        walker.style.animationPlayState = 'running';
+        pauseButton.textContent = 'Pause';
+      }
+      cancelAnimationFrame(animationFrame);
+      animationFrame = requestAnimationFrame(tick);
+    });
+
+    window.addEventListener('resize', () => {
+      const maxX = Math.max(0, stage.clientWidth - CHARACTER_WIDTH);
+      x = Math.min(x, maxX);
+      walker.style.left = `${x}px`;
+    });
+
+    animationFrame = requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

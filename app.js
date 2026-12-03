@@ -452,10 +452,27 @@ document.addEventListener("keydown", e => {
 });
 
 // ---------- Events ----------
-form.addEventListener("submit", e => {
+form.addEventListener("submit", async e => {
   e.preventDefault(); // stop the browser from reloading the page
   const text = input.value.trim();
   if (!text) return;
+
+  // Easter egg: a secret phrase unlocks a character instead of becoming
+  // a task (see "Secret characters" in the Settings section)
+  const secretId = await secretCharacterFor(text);
+  if (secretId) {
+    const ch = CHARACTERS[secretId];
+    input.value = "";
+    if (isUnlocked(secretId)) {
+      showToast(`${ch.emoji} ${ch.name} is already unlocked (Settings → Walking character)`, 3500);
+    } else {
+      unlock(secretId);
+      updateSetting("character", secretId); // switch to them right away
+      showToast(`🎉 Secret unlocked! Meet ${ch.emoji} ${ch.name}`, 3500);
+    }
+    return;
+  }
+
   addTask(text);
   input.value = "";
   input.focus();
@@ -1083,7 +1100,57 @@ const DEFAULT_SETTINGS = {
   mutedColor: null,
   accentColor: null,
   onAccentColor: null,
+  // walking character in the header: a key of CHARACTERS (characters.js), or "off"
+  character: DEFAULT_CHARACTER,
 };
+
+// =============================================================
+// Secret characters (easter eggs)
+//
+// A character with a `secret` (see characters.js) is locked until its
+// phrase is typed into the "Add a task…" box. The phrase itself is never
+// in the code (the repo is public), only its SHA-256 hash: a fingerprint
+// that can't be turned back into the phrase. We hash what you type and
+// look for a character with the same fingerprint.
+// =============================================================
+const UNLOCKS_KEY = "unlocks.v1"; // kept apart from settings: Reset doesn't re-lock
+
+function isUnlocked(id) {
+  try {
+    return (JSON.parse(localStorage.getItem(UNLOCKS_KEY)) || []).includes(id);
+  } catch {
+    return false;
+  }
+}
+
+function unlock(id) {
+  try {
+    const list = JSON.parse(localStorage.getItem(UNLOCKS_KEY)) || [];
+    if (!list.includes(id)) localStorage.setItem(UNLOCKS_KEY, JSON.stringify([...list, id]));
+  } catch {}
+}
+
+function isAvailable(id) {
+  const ch = CHARACTERS[id];
+  return !!ch && (!ch.secret || isUnlocked(id));
+}
+
+// The character to actually show: "off", or an available character.
+// Unknown or still-locked choices fall back to the default one.
+function activeCharacter(s) {
+  if (s.character === "off") return "off";
+  return isAvailable(s.character) ? s.character : DEFAULT_CHARACTER;
+}
+
+// Which secret character (if any) does this text unlock?
+// Same text -> same hash. Case and extra spaces don't matter.
+async function secretCharacterFor(text) {
+  if (!crypto.subtle) return null; // only available on https:// or localhost
+  const normalized = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
+  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  return Object.keys(CHARACTERS).find(id => CHARACTERS[id].secret === hex) || null;
+}
 
 const settingsBtn = document.getElementById("settings-btn");
 const settingsPanel = document.getElementById("settings-panel");
@@ -1091,6 +1158,8 @@ const bgOptions = document.getElementById("bg-options");
 const fontOptions = document.getElementById("font-options");
 const colorOptions = document.getElementById("color-options");
 const sizeOptions = document.getElementById("size-options");
+const characterOptions = document.getElementById("character-options");
+const characterHint = document.getElementById("character-hint");
 const settingsReset = document.getElementById("settings-reset");
 const themeMetas = [...document.querySelectorAll('meta[name="theme-color"]')];
 const themeMetaDefaults = themeMetas.map(m => m.content);
@@ -1181,6 +1250,8 @@ function applySettings() {
   } catch {}
 
   renderSettingsPanel();
+  // Let other parts of the app react (e.g. start/stop the walking character)
+  document.dispatchEvent(new CustomEvent("settingschange"));
 }
 
 function updateSetting(key, value) {
@@ -1281,6 +1352,36 @@ function renderSettingsPanel() {
     fontOptions.appendChild(b);
   }
 
+  // Walking character: "Off" + every character in characters.js, built
+  // from that list so new characters appear here automatically. Locked
+  // secrets show as 🔒 until unlocked.
+  const current = activeCharacter(settings);
+  const options = [["off", { name: "Off" }], ...Object.entries(CHARACTERS)];
+  let lockedCount = 0;
+  characterOptions.innerHTML = "";
+  for (const [id, ch] of options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    if (id !== "off" && !isAvailable(id)) {
+      lockedCount++;
+      b.textContent = "🔒";
+      b.disabled = true;
+      b.title = "Locked: there's a secret to find";
+      b.setAttribute("aria-label", "Locked secret character");
+    } else {
+      b.textContent = ch.emoji ? `${ch.emoji} ${ch.name}` : ch.name;
+      b.setAttribute("aria-pressed", String(current === id));
+      b.addEventListener("click", () => updateSetting("character", id));
+    }
+    characterOptions.appendChild(b);
+  }
+  // Up to 4 per row, then wrap
+  characterOptions.style.gridTemplateColumns = `repeat(${Math.min(options.length, 4)}, 1fr)`;
+  characterHint.textContent =
+    lockedCount === 0 ? "" :
+    lockedCount === 1 ? "🔒 One character is a secret. Can you find it?" :
+    `🔒 ${lockedCount} characters are secrets. Can you find them?`;
+
   // Text size: S / M / L / XL
   sizeOptions.innerHTML = "";
   for (const [key, size] of Object.entries(SIZES)) {
@@ -1297,6 +1398,9 @@ function renderSettingsPanel() {
 
 // ---------- Opening and closing the panel ----------
 function setPanelOpen(open) {
+  // Rebuild the options each time it opens, so anything that changed
+  // meanwhile (a character just unlocked or added) is listed
+  if (open) renderSettingsPanel();
   settingsPanel.hidden = !open;
   settingsBtn.setAttribute("aria-expanded", String(open));
 }
@@ -1349,7 +1453,7 @@ if ("serviceWorker" in navigator) {
 // so a check costs almost no data.
 // =============================================================
 
-const UPDATE_FILES = ["./", "app.js", "style.css"];
+const UPDATE_FILES = ["./", "app.js", "style.css", "characters.js"];
 const UPDATE_CHECK_EVERY_MS = 30 * 60 * 1000;
 
 let loadedVersion = null; // fingerprint of the files this page is running
@@ -1442,6 +1546,158 @@ window.addEventListener("storage", e => {
   tasks = load();
   if (!drag && !document.querySelector(".edit-input")) render();
 });
+
+// =============================================================
+// Walking character engine (header)
+//
+// Works for EVERY character in characters.js; nothing in here is
+// specific to one of them. It:
+//   1. builds the character's element (a sprite sheet or an SVG drawing)
+//      inside #character-stage,
+//   2. walks it back and forth at its `speed`, resting `pauseMs` at each
+//      end, and flips it (scaleX(-1)) to face the other way,
+//   3. makes it hop and float a heart when tapped,
+//   4. swaps characters when Settings change, and stops all animation
+//      work when "Off" is chosen or Reduce Motion is on.
+//
+// Element structure:
+//   <button class="character">        moves (--x), faces (--dir), hops
+//     <div class="character-body">     the look: sprite frames or SVG
+// Keeping them separate lets the walk-frame animation (body) and the hop
+// (button) run at the same time without overriding each other.
+// =============================================================
+const characterStage = document.getElementById("character-stage");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+let walking = null; // the character on screen: { id, ch, el } or null
+let walkX = 0;      // position from the left edge of the stage, px
+let walkDir = 1;    // 1 = walking right, -1 = walking left
+let walkLastTime = 0;
+let restUntil = 0;  // while resting at an end: when to turn and go again
+let walkFrame = null;
+
+// Image URLs end up inside CSS url("..."). Only allow our own files or
+// image data (what user-added characters will use), nothing that could
+// break out of the quotes.
+function safeImageUrl(src) {
+  const ok = /^data:image\/(png|gif|webp|jpeg);base64,[a-z0-9+/=]+$/i.test(src) || /^[\w\-./]+$/.test(src);
+  return ok ? src : "";
+}
+
+function buildCharacter(id, ch) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = `character character-${id}` + (ch.outline ? " character-outline" : "");
+  el.setAttribute("aria-label", `Pet the ${ch.name}`);
+
+  const body = document.createElement("div");
+  body.className = "character-body";
+  body.style.width = `${ch.width}px`;
+  body.style.height = `${ch.height}px`;
+
+  if (ch.type === "sprite") {
+    body.classList.add("character-sprite");
+    body.style.backgroundImage = `url("${safeImageUrl(ch.src)}")`;
+    body.style.setProperty("--w", `${ch.width}px`);
+    body.style.setProperty("--h", `${ch.height}px`);
+    body.style.setProperty("--frames", ch.frames);
+    body.style.setProperty("--cycle", `${ch.cycleMs}ms`);
+  } else if (ch.type === "svg") {
+    // Only ever for drawings written in characters.js (trusted code);
+    // user-added characters must be sprites.
+    body.innerHTML = ch.svg;
+  }
+
+  el.appendChild(body);
+  el.addEventListener("click", () => petCharacter());
+  return el;
+}
+
+// Show the character chosen in Settings (or none), starting at the left
+function syncCharacter() {
+  const id = activeCharacter(settings);
+  if (walking?.id === id) return;
+
+  // Take the old one off the stage and stop its loop
+  if (walking) walking.el.remove();
+  cancelAnimationFrame(walkFrame);
+  walkFrame = null;
+  walking = null;
+  if (id === "off") return;
+
+  const ch = CHARACTERS[id];
+  walking = { id, ch, el: buildCharacter(id, ch) };
+  walkX = 0;
+  walkDir = 1;
+  restUntil = 0;
+  walkLastTime = 0;
+  walking.el.style.setProperty("--x", "0px");
+  walking.el.style.setProperty("--dir", 1);
+  characterStage.appendChild(walking.el);
+
+  if (!reduceMotion.matches) walkFrame = requestAnimationFrame(walkTick);
+}
+
+function walkTick(time) {
+  walkFrame = requestAnimationFrame(walkTick);
+  const { ch, el } = walking;
+  if (!walkLastTime) walkLastTime = time;
+  // Seconds since the last frame, capped so it doesn't teleport after the
+  // app was in the background (the browser pauses this loop meanwhile).
+  const dt = Math.min((time - walkLastTime) / 1000, 0.04);
+  walkLastTime = time;
+
+  // Resting at an end: wait, then turn around and set off again
+  if (restUntil) {
+    if (time < restUntil) return;
+    restUntil = 0;
+    el.classList.remove("resting");
+    el.style.setProperty("--dir", walkDir);
+  }
+
+  const maxX = Math.max(0, characterStage.clientWidth - el.offsetWidth);
+  walkX += walkDir * ch.speed * dt;
+
+  // Reached the end it was walking toward?
+  if ((walkDir === 1 && walkX >= maxX) || (walkDir === -1 && walkX <= 0)) {
+    walkX = Math.min(Math.max(walkX, 0), maxX);
+    walkDir = -walkDir; // the way it will go next
+    if (ch.pauseMs) {
+      restUntil = time + ch.pauseMs; // turn after the rest
+      el.classList.add("resting");   // legs stop while resting
+    } else {
+      el.style.setProperty("--dir", walkDir); // turn right away
+    }
+  }
+  el.style.setProperty("--x", `${walkX}px`);
+}
+
+// Tapped: hop + a heart floating up from where it stands
+function petCharacter() {
+  const { el } = walking;
+  // Restart the hop even if it's still running: remove the class, force
+  // the browser to notice (reading offsetWidth), then add it again.
+  el.classList.remove("petted");
+  void el.offsetWidth;
+  el.classList.add("petted");
+  setTimeout(() => el.classList.remove("petted"), 500);
+
+  const heart = document.createElement("span");
+  heart.className = "character-heart";
+  heart.textContent = "❤️";
+  heart.style.left = `${walkX + el.offsetWidth / 2}px`;
+  characterStage.appendChild(heart);
+  heart.addEventListener("animationend", () => heart.remove());
+}
+
+document.addEventListener("settingschange", syncCharacter);
+// Reduce Motion switched on/off while the app is open: rebuild
+reduceMotion.addEventListener?.("change", () => {
+  walking = null;
+  characterStage.innerHTML = "";
+  syncCharacter();
+});
+syncCharacter();
 
 // ---------- Start ----------
 carryOverUnfinished();

@@ -41,8 +41,14 @@
   <div class="layout">
 
     <header class="header">
-      <h1 id="day-title">Today</h1>
-      <p id="date" class="date"></p>
+      <div class="header-text">
+        <h1 id="day-title">Today</h1>
+        <p id="date" class="date"></p>
+      </div>
+
+      <!-- Walking character. Which one (if any) is chosen in Settings;
+           app.js builds it here from its description in characters.js. -->
+      <div id="character-stage" class="character-stage"></div>
     </header>
 
     <main class="app">
@@ -150,10 +156,20 @@
       <div id="size-options" class="segmented"></div>
     </section>
 
+    <section class="setting">
+      <h3>Walking character</h3>
+      <!-- "Off" + every character in characters.js. Filled in by app.js -->
+      <div id="character-options" class="segmented"></div>
+      <p id="character-hint" class="setting-hint"></p>
+    </section>
+
     <button id="settings-reset" class="settings-reset" type="button">Reset to default</button>
   </div>
 
   <!-- defer: run the script after the HTML is parsed -->
+  <!-- characters.js first: app.js uses the CHARACTERS it defines.
+       (defer scripts run in the order they appear.) -->
+  <script src="characters.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

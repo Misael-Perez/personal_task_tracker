@@ -76,7 +76,7 @@ input {
   /* Name each area so placement is explicit:
      header on top-left, tasks under it, sidebar next to the tasks */
   grid-template-areas:
-    "header  ."
+    "header  header"
     "main    sidebar";
   justify-content: center;
   align-items: start;
@@ -528,6 +528,22 @@ input {
   cursor: pointer;
 }
 
+/* The locked secret option */
+.segmented button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.setting-hint {
+  margin-top: 8px;
+  font-size: calc(12px * var(--fs));
+  color: var(--muted);
+}
+
+.setting-hint:empty {
+  display: none;
+}
+
 /* Font choices */
 .font-options {
   display: grid;
@@ -649,6 +665,188 @@ input {
 .header h1 {
   font-size: calc(34px * var(--fs));
   font-weight: 700;
+}
+
+/* Header row: [Today / date] [ ...the character walks here... ] */
+.header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.header-text {
+  flex-shrink: 0;
+}
+
+/* The gear is pinned to the window's top-right corner. In windows
+   narrower than ~1060px the header reaches under it, so leave room
+   (gear 40px + a gap) for the character to turn around before the gear. */
+@media (max-width: 1060px) {
+  .header {
+    padding-right: 52px;
+  }
+}
+
+/* =============================================================
+   Walking characters (see characters.js + the engine in app.js)
+
+   <div class="character-stage">            the strip next to the title
+     <button class="character">             moved/flipped by app.js (--x, --dir)
+       <div class="character-body">         sprite frames or SVG drawing
+
+   Everything here works for any character. Only SVG characters need
+   extra CSS for their moving parts ("Character: <id>" below).
+   ============================================================= */
+.character-stage {
+  flex: 1;
+  min-width: 80px;
+  height: 66px;
+  align-self: center;
+  position: relative;
+}
+
+.character {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transform: translateX(var(--x, 0px)) scaleX(var(--dir, 1));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.character-body svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Sprite characters: show one frame, and step through the sheet.
+   steps(N) jumps frame to frame instead of sliding, like a flipbook.
+   --w, --h, --frames and --cycle are set by app.js from characters.js. */
+.character-sprite {
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: calc(var(--w) * var(--frames)) var(--h);
+  animation: sprite-walk var(--cycle) steps(var(--frames)) infinite;
+}
+
+@keyframes sprite-walk {
+  to { background-position: calc(var(--w) * var(--frames) * -1) 0; }
+}
+
+/* Faint light edge (characters.js: outline: true), so dark characters
+   don't vanish on dark backgrounds. drop-shadow follows the drawing's
+   transparent edges, not the rectangle. */
+.character-outline {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.55)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.25));
+}
+
+/* Resting at an end of the walk (characters.js: pauseMs): legs stop */
+.character.resting .character-body,
+.character.resting .character-body * {
+  animation-play-state: paused;
+}
+
+/* Tapped: a little hop. Uses the separate "translate" property so it
+   adds to the walking position instead of replacing it. */
+.character.petted {
+  animation: character-hop 0.5s ease-out;
+}
+
+@keyframes character-hop {
+  0%, 100% { translate: 0 0; }
+  40%      { translate: 0 -12px; }
+}
+
+/* ...and a heart that floats up from where it was tapped */
+.character-heart {
+  position: absolute;
+  bottom: 50px;
+  font-size: 16px;
+  pointer-events: none;
+  animation: character-heart 1.1s ease-out forwards;
+}
+
+@keyframes character-heart {
+  from { opacity: 1; transform: translate(-50%, 0) scale(0.6); }
+  to   { opacity: 0; transform: translate(-50%, -30px) scale(1.2); }
+}
+
+/* "Reduce Motion" on (iPhone/Android/computer accessibility setting):
+   characters stand still (app.js doesn't walk them either) */
+@media (prefers-reduced-motion: reduce) {
+  .character,
+  .character-body,
+  .character-body * {
+    animation: none !important;
+  }
+}
+
+/* ---------- Character: cat (SVG parts) ---------- */
+.cat-shadow {
+  fill: rgba(0, 0, 0, 0.12);
+}
+
+/* SVG parts rotate around their own box (not the whole drawing) */
+.cat-leg,
+.cat-tail,
+.cat-head,
+.cat-eyes {
+  transform-box: fill-box;
+}
+
+/* Legs swing from the hip; pairs a and b are out of step */
+.cat-leg {
+  transform-origin: 50% 0;
+  animation: cat-step 0.5s ease-in-out infinite alternate;
+}
+
+.cat-leg.leg-b {
+  animation-delay: -0.5s;
+}
+
+@keyframes cat-step {
+  from { transform: rotate(14deg); }
+  to   { transform: rotate(-14deg); }
+}
+
+/* Tail sways from its base (bottom right of the tail's box) */
+.cat-tail {
+  transform-origin: 100% 100%;
+  animation: cat-tail 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes cat-tail {
+  from { transform: rotate(-8deg); }
+  to   { transform: rotate(10deg); }
+}
+
+/* Head bobs a little with each step */
+.cat-head {
+  animation: cat-bob 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes cat-bob {
+  to { transform: translateY(0.8px); }
+}
+
+/* Blink every few seconds (keeps going while resting) */
+.cat-eyes {
+  transform-origin: center;
+  animation: cat-blink 4.5s infinite;
+}
+
+.character.resting .cat-eyes {
+  animation-play-state: running;
+}
+
+@keyframes cat-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95%           { transform: scaleY(0.1); }
 }
 
 .date {

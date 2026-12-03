@@ -15,7 +15,7 @@
 // =============================================================
 
 // Bump this when you change the list of files below, or this file's logic.
-const CACHE = "tasks-v2";
+const CACHE = "tasks-v4";
 
 // How long to wait for the network before falling back to the cache
 const NETWORK_TIMEOUT_MS = 3000;
@@ -26,10 +26,12 @@ const FILES = [
   "./index.html",
   "./style.css",
   "./app.js",
+  "./characters.js",
   "./manifest.json",
   "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./sprites/boy-walk.png",
 ];
 
 // install: runs once when a new service worker is first seen.
