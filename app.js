@@ -658,6 +658,15 @@ list.addEventListener("touchstart", e => {
 // from scrolling while a task is being dragged.
 document.addEventListener("touchmove", e => {
   const t = e.touches[0];
+  // A swipe on the Settings panel should never scroll the tasks behind it.
+  // When the panel is taller than the screen it scrolls itself (and CSS
+  // overscroll-behavior keeps it there); when it all fits, there's nothing
+  // to scroll, so swallow the swipe instead of passing it to the page.
+  const panel = e.target.closest?.(".settings-panel");
+  if (panel) {
+    if (panel.scrollHeight <= panel.clientHeight) e.preventDefault();
+    return;
+  }
   if (drag) {
     e.preventDefault();
     moveDrag(t.clientY);

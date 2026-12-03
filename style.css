@@ -378,8 +378,18 @@ input {
   right: calc(16px + env(safe-area-inset-right));
   z-index: 20;
   width: min(320px, calc(100vw - 32px));
-  max-height: calc(100vh - 80px);
+  /* Fit between the top offset and the bottom of the VISIBLE screen.
+     100vh on iPhone is taller than what you can see (it ignores the
+     browser bars and the home-indicator area), which pushed "Reset to
+     default" off screen with large text. 100dvh = the real visible
+     height; the 100vh line is a fallback for older browsers. */
+  max-height: calc(100vh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  /* Scrolling inside the panel stays in the panel: reaching its top or
+     bottom doesn't start scrolling the task list behind it. */
+  overscroll-behavior: contain;
   padding: 18px;
   border-radius: 16px;
   background: var(--card);
