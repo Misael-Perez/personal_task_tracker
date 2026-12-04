@@ -45,17 +45,19 @@
 
   // App task -> database row. user_id is left out: the database fills it
   // in from whoever is signed in.
+  // Blank fields are cleaned up here: the database refuses a row with a
+  // missing required value, and one refused row would block every upload.
   function toRow(t) {
     return {
-      id: t.id,
-      text: t.text,
-      done: t.done,
-      day: t.day,
-      position: t.position,
-      created_at: t.createdAt,
-      done_at: t.doneAt,
+      id: String(t.id),
+      text: String(t.text ?? ""),
+      done: Boolean(t.done),
+      day: String(t.day ?? ""),
+      position: Number(t.position) || 0,
+      created_at: t.createdAt ?? null,
+      done_at: t.doneAt ?? null,
       updated_at: t.updatedAt,
-      deleted: t.deleted,
+      deleted: Boolean(t.deleted),
     };
   }
 
@@ -102,6 +104,26 @@
     return best;
   }
 
+  // Where a download starts: a few minutes BEFORE the cursor. Two devices
+  // saving at the same moment can finish in a different order than they
+  // started, so a row stamped just before the cursor may only become
+  // visible after we've moved past it. Re-reading a few minutes is cheap
+  // (mergePulled is safe to repeat) and catches those.
+  const OVERLAP_MS = 5 * 60 * 1000;
+  function pullStart(cursor) {
+    return cursor ? new Date(time(cursor) - OVERLAP_MS).toISOString() : null;
+  }
+
+  // Downloads come a page at a time, sorted by (synced_at, id). Everything
+  // uploaded together gets the SAME synced_at, so "after this time" alone
+  // could skip the rest of a big batch. The next page starts after the
+  // last row's time AND id. (Values are quoted: they contain ":" and "+".)
+  function nextPageFilter(lastRow) {
+    const at = `"${lastRow.synced_at}"`;
+    const id = `"${String(lastRow.id).replace(/["\\]/g, "\\$&")}"`;
+    return `synced_at.gt.${at},and(synced_at.eq.${at},id.gt.${id})`;
+  }
+
   // After an upload succeeds, take the uploaded ids out of the outbox,
   // except any task that was changed again while the upload was running
   // (its updatedAt no longer matches what we sent): that one still needs
@@ -133,7 +155,7 @@
 
   const SyncCore = {
     migrateTask, renumber, toRow, fromRow, mergePulled,
-    latestCursor, settleOutbox, pruneTombstones, ownership,
+    latestCursor, pullStart, nextPageFilter, settleOutbox, pruneTombstones, ownership,
   };
   globalThis.SyncCore = SyncCore;
   if (typeof module !== "undefined") module.exports = SyncCore;

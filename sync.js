@@ -100,14 +100,26 @@ const Sync = (function () {
     return current;
   }
 
+  // Every sync remembers the "generation" it started in. Signing out
+  // starts a new one, so a sync still waiting on the network when you
+  // sign out throws its results away instead of putting the old
+  // account's tasks back on this device.
+  let generation = 0;
+  class Stale extends Error {}
+  function stillCurrent(gen) {
+    if (gen !== generation) throw new Stale();
+  }
+
   async function runSync() {
+    const gen = generation;
     setStatus({ state: "syncing" });
     try {
       syncFromStorage(); // pick up changes another open copy of the app saved
-      await push();
-      await pull();
+      await push(gen);
+      await pull(gen);
       setStatus({ state: "synced", lastSyncedAt: new Date() });
     } catch (err) {
+      if (err instanceof Stale) return; // signed out meanwhile: drop it
       console.warn("Sync failed, will retry later:", err);
       setStatus({ state: navigator.onLine ? "error" : "offline" });
     }
@@ -116,7 +128,7 @@ const Sync = (function () {
   // Upload every task in the outbox. "upsert" = add it, or update it if
   // the database already has it. The database keeps whichever version
   // was changed most recently (see supabase/schema.sql).
-  async function push() {
+  async function push(gen) {
     const byId = Object.fromEntries(tasks.map(t => [t.id, t]));
     const ids = readList(OUTBOX_KEY).filter(id => byId[id]);
     if (ids.length) {
@@ -124,6 +136,7 @@ const Sync = (function () {
       const rows = ids.map(id => SyncCore.toRow(byId[id]));
       const { error } = await client.from("tasks").upsert(rows, { onConflict: "user_id,id" });
       if (error) throw error;
+      stillCurrent(gen);
       // Uploaded: take them out of the outbox, unless one was edited
       // again while we were uploading.
       const nowById = Object.fromEntries(tasks.map(t => [t.id, t]));
@@ -134,20 +147,30 @@ const Sync = (function () {
     }
   }
 
-  // Download rows changed since the cursor, oldest first, a page at a time.
-  async function pull() {
+  // Download rows changed since the cursor (minus a few minutes of overlap,
+  // see pullStart in sync-core.js), oldest first, a page at a time.
+  async function pull(gen) {
     let cursor = readText(CURSOR_KEY);
+    const start = SyncCore.pullStart(cursor);
+    let last = null; // the last row of the previous page
     for (;;) {
-      let query = client.from("tasks").select("*").order("synced_at").limit(PAGE_SIZE);
-      if (cursor) query = query.gt("synced_at", cursor);
+      let query = client.from("tasks").select("*")
+        .order("synced_at").order("id").limit(PAGE_SIZE);
+      if (last) query = query.or(SyncCore.nextPageFilter(last));
+      else if (start) query = query.gte("synced_at", start);
       const { data: rows, error } = await query;
       if (error) throw error;
+      stillCurrent(gen);
       if (rows.length) {
         const merged = SyncCore.mergePulled(tasks, rows);
         tasks = merged.tasks;
         addToOutbox(merged.requeue); // ours was newer: upload it again
+        // Save the tasks BEFORE moving the cursor forward. The other way
+        // round, closing the app in between would skip these for good.
+        save();
         cursor = SyncCore.latestCursor(rows, cursor);
         write(CURSOR_KEY, cursor);
+        last = rows[rows.length - 1];
       }
       if (rows.length < PAGE_SIZE) break;
     }
@@ -250,8 +273,14 @@ const Sync = (function () {
   async function signOut({ force = false } = {}) {
     if (!client) return {};
     await syncNow();
+    await syncNow(); // again: uploads anything changed during the first one
     if (readList(OUTBOX_KEY).length && !force) return { blocked: true };
 
+    // From here on, no sync may touch this device's tasks.
+    generation++;
+    clearTimeout(timer);
+    again = false;
+    user = null;
     await client.auth.signOut({ scope: "local" }); // works offline too
     tasks = [];
     save();

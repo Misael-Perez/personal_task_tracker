@@ -112,3 +112,36 @@ test("ownership", () => {
   assert.equal(C.ownership("u1", "u2", 0), "adopt");
   assert.equal(C.ownership("u1", "u2", 5), "ask");
 });
+
+// ---------- Fixes from the final review ----------
+
+test("toRow cleans up blank fields so one bad task can't block uploads", () => {
+  const row = C.toRow({ id: 7, text: undefined, done: undefined, day: "2026-12-04", position: undefined, updatedAt: "2026-12-04T10:00:00.000Z", deleted: undefined });
+  assert.equal(row.id, "7");
+  assert.equal(row.text, "");
+  assert.equal(row.done, false);
+  assert.equal(row.position, 0);
+  assert.equal(row.deleted, false);
+  assert.equal(row.created_at, null);
+  assert.equal(row.done_at, null);
+});
+
+test("pullStart re-reads a few minutes before the cursor (catches late commits)", () => {
+  assert.equal(C.pullStart(null), null);
+  assert.equal(C.pullStart("2026-12-04T10:05:00.123456+00:00"), "2026-12-04T10:00:00.123Z");
+});
+
+test("nextPageFilter continues after the last row, even when many rows share one synced_at", () => {
+  assert.equal(
+    C.nextPageFilter({ synced_at: "2026-12-04T10:00:00.5+00:00", id: "abc" }),
+    'synced_at.gt."2026-12-04T10:00:00.5+00:00",and(synced_at.eq."2026-12-04T10:00:00.5+00:00",id.gt."abc")'
+  );
+});
+
+test("mergePulled is safe to repeat (re-reading the overlap changes nothing)", () => {
+  const rows = [{ id: "a", text: "x", updated_at: "2026-12-04T10:00:00+00:00" }];
+  const once = C.mergePulled([], rows).tasks;
+  const twice = C.mergePulled(once, rows);
+  assert.deepEqual(twice.tasks, once);
+  assert.deepEqual(twice.requeue, []);
+});
