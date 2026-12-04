@@ -593,6 +593,88 @@ input {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 }
 
+/* Account (sign in / sync status) */
+.account-form,
+.account-info,
+.account-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-form[hidden],
+.account-info[hidden],
+.account-ask[hidden] {
+  display: none;
+}
+
+.account-form input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: max(16px, calc(15px * var(--fs))); /* 16px+ stops iPhone zooming in */
+}
+
+.account-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.account-info p,
+.account-ask p {
+  font-size: calc(14px * var(--fs));
+}
+
+.account-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.account-primary,
+.account-secondary {
+  padding: 9px;
+  border: none;
+  border-radius: 10px;
+  font-size: calc(14px * var(--fs));
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.account-secondary {
+  background: var(--fill);
+  color: var(--accent);
+}
+
+.account-primary:disabled,
+.account-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.account-message {
+  margin-top: 8px;
+  font-size: calc(13px * var(--fs));
+  color: var(--accent);
+}
+
+.account-message.error {
+  color: var(--danger);
+}
+
+.account-message:empty {
+  display: none;
+}
+
 .settings-reset {
   width: 100%;
   margin-top: 20px;

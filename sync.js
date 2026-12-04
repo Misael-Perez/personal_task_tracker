@@ -322,3 +322,99 @@ const Sync = (function () {
   };
 })();
 window.Sync = Sync; // app.js looks for window.Sync
+
+// =============================================================
+// Account section in Settings (the markup is in index.html)
+// =============================================================
+document.addEventListener("DOMContentLoaded", () => {
+  const form = document.getElementById("account-form");
+  const email = document.getElementById("account-email");
+  const password = document.getElementById("account-password");
+  const signupBtn = document.getElementById("account-signup");
+  const info = document.getElementById("account-info");
+  const who = document.getElementById("account-who");
+  const statusLine = document.getElementById("account-status");
+  const signoutBtn = document.getElementById("account-signout");
+  const ask = document.getElementById("account-ask");
+  const message = document.getElementById("account-message");
+  const buttons = [...document.querySelectorAll(".account button")];
+
+  function say(text, isError = false) {
+    message.textContent = text;
+    message.classList.toggle("error", isError);
+  }
+
+  // Disable the buttons while waiting on the server, so a double tap
+  // doesn't send the same request twice.
+  async function busy(work) {
+    buttons.forEach(b => (b.disabled = true));
+    try {
+      return await work();
+    } finally {
+      buttons.forEach(b => (b.disabled = false));
+    }
+  }
+
+  function statusText(s) {
+    if (s.state === "syncing") return "Syncing…";
+    if (s.state === "offline") return "Offline — changes will sync later";
+    if (s.state === "error") return "Can't reach the server — will retry";
+    if (!s.lastSyncedAt) return "";
+    const minutes = Math.floor((Date.now() - s.lastSyncedAt) / 60000);
+    return minutes < 1 ? "Synced just now" : `Synced ${minutes} min ago`;
+  }
+
+  // Signed out: the form. Signed in: who + status, or the question about
+  // another account's tasks while that's open.
+  function show(s) {
+    if (!s.signedIn) ask.hidden = true;
+    form.hidden = s.signedIn;
+    info.hidden = !s.signedIn || !ask.hidden;
+    who.textContent = s.email || "";
+    statusLine.textContent = statusText(s);
+  }
+
+  Sync.onStatus(show);
+  setInterval(() => show(Sync.getStatus()), 30000); // keep "N min ago" fresh
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    say("");
+    const result = await busy(() => Sync.signIn(email.value.trim(), password.value));
+    if (result.error) say(result.error, true);
+    else password.value = "";
+  });
+
+  signupBtn.addEventListener("click", async () => {
+    if (!form.reportValidity()) return; // shows "enter an email" etc.
+    say("");
+    const result = await busy(() => Sync.signUp(email.value.trim(), password.value));
+    if (result.error) say(result.error, true);
+    else if (result.needsConfirm) {
+      say("Check your email and tap the confirmation link, then sign in here.");
+    }
+    if (!result.error) password.value = "";
+  });
+
+  signoutBtn.addEventListener("click", async () => {
+    say("");
+    const result = await busy(() => Sync.signOut());
+    if (result.blocked) {
+      const sure = confirm("Some changes haven't synced yet and will be lost if you sign out now. Sign out anyway?");
+      if (sure) await busy(() => Sync.signOut({ force: true }));
+    }
+  });
+
+  Sync.onOwnershipQuestion(() => {
+    ask.hidden = false;
+    info.hidden = true;
+  });
+
+  async function answer(choice) {
+    await busy(() => Sync.resolveOwnership(choice));
+    ask.hidden = true;
+    show(Sync.getStatus());
+  }
+  document.getElementById("account-keep").addEventListener("click", () => answer("keep"));
+  document.getElementById("account-discard").addEventListener("click", () => answer("discard"));
+});

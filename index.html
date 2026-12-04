@@ -136,6 +136,42 @@
   <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Settings" hidden>
     <h2 class="settings-title">Settings</h2>
 
+    <!-- Account: sign in to sync tasks across devices. Wired up in sync.js -->
+    <section class="setting account">
+      <h3>Account</h3>
+
+      <!-- Shown when signed out -->
+      <form id="account-form" class="account-form">
+        <input id="account-email" type="email" autocomplete="username"
+               placeholder="Email" aria-label="Email" required>
+        <input id="account-password" type="password" autocomplete="current-password"
+               placeholder="Password (6+ characters)" aria-label="Password" minlength="6" required>
+        <div class="account-buttons">
+          <button type="submit" class="account-primary">Sign in</button>
+          <button type="button" id="account-signup" class="account-secondary">Create account</button>
+        </div>
+        <p class="setting-hint">Optional — the app works without an account. Signing in keeps your tasks in sync across devices.</p>
+      </form>
+
+      <!-- Shown when signed in -->
+      <div id="account-info" class="account-info" hidden>
+        <p>Signed in as <strong id="account-who"></strong></p>
+        <p id="account-status" class="setting-hint"></p>
+        <button type="button" id="account-signout" class="account-secondary">Sign out</button>
+      </div>
+
+      <!-- Shown when this device has another account's tasks -->
+      <div id="account-ask" class="account-ask" hidden>
+        <p>This device has tasks from another account. Add them to this account, or remove them from this device?</p>
+        <div class="account-buttons">
+          <button type="button" id="account-keep" class="account-primary">Add them</button>
+          <button type="button" id="account-discard" class="account-secondary">Remove them</button>
+        </div>
+      </div>
+
+      <p id="account-message" class="account-message" role="status"></p>
+    </section>
+
     <section class="setting">
       <h3>Background</h3>
       <div id="bg-options" class="swatches"></div>
