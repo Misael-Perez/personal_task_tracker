@@ -15,7 +15,7 @@
 // =============================================================
 
 // Bump this when you change the list of files below, or this file's logic.
-const CACHE = "tasks-v4";
+const CACHE = "tasks-v5";
 
 // How long to wait for the network before falling back to the cache
 const NETWORK_TIMEOUT_MS = 3000;
@@ -26,6 +26,7 @@ const FILES = [
   "./index.html",
   "./style.css",
   "./app.js",
+  "./sync-core.js",
   "./characters.js",
   "./manifest.json",
   "./icons/apple-touch-icon.png",

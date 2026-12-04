@@ -53,6 +53,10 @@ function load() {
     t.text = String(t.text ?? "");
     if (typeof t.day !== "string") t.day = t.done && t.doneAt ? t.doneAt : dayKey();
   }
+  // Migration: syncing needs every task to have an order number
+  // (`position`), a "last changed" time (`updatedAt`) and a `deleted`
+  // flag. Older tasks get them here; their current order is kept.
+  saved.forEach((t, i) => SyncCore.migrateTask(t, i, nowIso()));
   return saved;
 }
 
@@ -88,14 +92,30 @@ function syncFromStorage() {
 function carryOverUnfinished() {
   const weekStart = currentWeek()[0];
   const today = dayKey();
-  let moved = false;
+  const moved = [];
   for (const t of tasks) {
-    if (!t.done && t.day < weekStart) {
+    if (!t.done && !t.deleted && t.day < weekStart) {
       t.day = today;
-      moved = true;
+      t.updatedAt = nowIso();
+      moved.push(t.id);
     }
   }
-  if (moved) save();
+  if (moved.length) {
+    markChanged(moved);
+    save();
+  }
+}
+
+// ---------- Sync hooks ----------
+// The current time in the format the database expects
+function nowIso() {
+  return new Date().toISOString();
+}
+
+// Tell the sync code (sync.js) which tasks changed, so it uploads them.
+// When sync.js isn't loaded, or you aren't signed in, this does nothing.
+function markChanged(ids) {
+  if (ids.length) window.Sync?.markChanged(ids);
 }
 
 // ---------- Helpers ----------
@@ -119,8 +139,11 @@ function keyToDate(key) {
 }
 
 // The tasks on the day currently being viewed, in rank order
+// (Deleted tasks stay in `tasks`, marked `deleted`, until synced; skip them.)
 function visibleTasks() {
-  return tasks.filter(t => t.day === selectedDay);
+  return tasks
+    .filter(t => t.day === selectedDay && !t.deleted)
+    .sort((a, b) => a.position - b.position);
 }
 
 // ---------- Ordering helpers ----------
@@ -129,6 +152,8 @@ function visibleTasks() {
 function setVisibleOrder(visible) {
   const ids = new Set(visible.map(t => t.id));
   tasks = tasks.filter(t => !ids.has(t.id)).concat(visible);
+  // Save the order as numbers too (that's what other devices see)
+  markChanged(SyncCore.renumber(visible, nowIso()));
 }
 
 // Put a task right after the last unfinished task, i.e. above all the
@@ -149,6 +174,9 @@ function addTask(text) {
     day: selectedDay, // added to whichever day you're looking at
     createdAt: dayKey(),
     doneAt: null,
+    updatedAt: nowIso(),
+    deleted: false,
+    // position: set by setVisibleOrder below
   };
   const visible = visibleTasks();
   placeAfterUnfinished(visible, task); // new task = highest unfinished rank
@@ -167,26 +195,39 @@ function toggleTask(id) {
 
   task.done = !task.done;
   task.doneAt = task.done ? dayKey() : null;
+  task.updatedAt = nowIso();
 
   if (task.done) visible.push(task);          // done -> bottom, highest rank
   else placeAfterUnfinished(visible, task);   // undone -> highest unfinished rank
 
   setVisibleOrder(visible);
+  markChanged([task.id]); // even if its position didn't change
   save();
   renderAnimated();
 }
 
 function deleteTask(id) {
   syncFromStorage();
-  tasks =tasks.filter(t => t.id !== id);
+  // Mark it deleted instead of removing it, so your other devices find
+  // out it was deleted when they sync. It's hidden everywhere from now.
+  const task = tasks.find(t => t.id === id);
+  if (task) {
+    task.deleted = true;
+    task.updatedAt = nowIso();
+    markChanged([id]);
+  }
   save();
   render();
 }
 
 function editTask(id, text) {
   syncFromStorage();
-  const task = tasks.find(t => t.id === id);
-  if (task) task.text = text;
+  const task = tasks.find(t => t.id === id && !t.deleted);
+  if (task) {
+    task.text = text;
+    task.updatedAt = nowIso();
+    markChanged([id]);
+  }
   save();
   render();
 }
@@ -413,7 +454,7 @@ function renderDay() {
     btn.className = "week-day";
     btn.classList.toggle("selected", key === selectedDay);
     btn.classList.toggle("today", key === today);
-    btn.classList.toggle("has-tasks", tasks.some(t => t.day === key));
+    btn.classList.toggle("has-tasks", tasks.some(t => t.day === key && !t.deleted));
     btn.dataset.day = key;
     btn.setAttribute("aria-label", d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }));
 
