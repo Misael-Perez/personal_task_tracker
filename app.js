@@ -90,6 +90,10 @@ function syncFromStorage() {
 // arrows any more, so bring them to today instead of letting them vanish.
 // (Finished ones stay where they are, as history.)
 function carryOverUnfinished() {
+  // Signed in: wait until we've downloaded changes from your other
+  // devices (sync.js calls this again then). Otherwise this device's old
+  // copy could undo a task you finished elsewhere.
+  if (window.Sync && !Sync.readyForCarryOver()) return;
   const weekStart = currentWeek()[0];
   const today = dayKey();
   const moved = [];

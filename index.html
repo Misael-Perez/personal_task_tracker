@@ -169,8 +169,15 @@
   <!-- defer: run the script after the HTML is parsed -->
   <!-- characters.js first: app.js uses the CHARACTERS it defines.
        (defer scripts run in the order they appear.) -->
-  <!-- sync-core.js: the sync rules app.js uses when tasks change -->
+  <!-- Syncing with Supabase:
+       vendor/supabase.js - Supabase's own library (a saved copy, so the
+                            app still starts offline)
+       sync-core.js       - the rules for which version of a task wins
+       sync.js            - sign-in and syncing; waits for the page to
+                            finish loading before it starts -->
+  <script src="vendor/supabase.js" defer></script>
   <script src="sync-core.js" defer></script>
+  <script src="sync.js" defer></script>
   <script src="characters.js" defer></script>
   <script src="app.js" defer></script>
 </body>

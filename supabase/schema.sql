@@ -52,6 +52,13 @@ create policy "Change own tasks" on public.tasks
 
 -- (No delete policy on purpose: the app never truly deletes rows.)
 
+-- Let the app reach the table at all. Supabase doesn't open new tables
+-- to the app by default: signed-in people ("authenticated") get read,
+-- add and change, and the policies above still limit them to their own
+-- rows. People who aren't signed in ("anon") get nothing.
+grant select, insert, update on table public.tasks to authenticated;
+grant select, insert, update, delete on table public.tasks to service_role;
+
 
 -- 3. Runs before every save:
 --   - stamps synced_at with the server's clock, so devices can ask for
